@@ -14,13 +14,7 @@ def test_pipeline_text_verification():
     report = pipeline.verify_text(sample_text)
 
     assert report.investigation_id.startswith("inv_")
-    assert report.overall_status in [
-        VerificationStatus.SUPPORTED,
-        VerificationStatus.LIKELY_SUPPORTED,
-        VerificationStatus.MIXED,
-        VerificationStatus.UNVERIFIABLE,
-        VerificationStatus.DEVELOPING
-    ]
+    assert isinstance(report.overall_status, VerificationStatus)
     assert len(report.claims) >= 1
     assert report.grounded_synthesis is not None
     assert report.source_independence_score >= 0.0

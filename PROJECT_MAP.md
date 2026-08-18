@@ -3,33 +3,38 @@
 ## 1. Product Identity
 - **Product Name**: VERIDIAN
 - **Domain**: AI Information Verification & Research Intelligence
-- **Tagline**: *Evidence, traced. Information, understood. (Trace the claim. Find the evidence.)*
+- **Tagline**: *Before you believe it, investigate it.*
+- **Stage**: Research prototype with production-oriented application shell
 
 ---
 
-## 2. Core Capabilities & Architecture
+## 2. Core Components & Honest Status
 
-| Layer | Implementation | Description |
-|---|---|---|
-| **Frontend Workstation** | Next.js 16 + TypeScript + Tailwind CSS | Editorial intelligence layout, Master-Detail Claim Matrix, live SSE telemetry, source intelligence panel, light/dark modes. |
-| **Ingestion Engine** | FastAPI + Trafilatura + SSRF Guard | Multi-modal text, single claim, and public URL extraction with strict private subnet protection. |
-| **Claim Decomposer** | `ClaimExtractor` | Decomposes compound paragraphs into atomic testable factual propositions. |
-| **Evidence Retriever** | `EvidenceRetriever` | Queries live DuckDuckGo / news wire / fact-checking indexes. Zero synthetic fallback generation. |
-| **Source Intelligence** | `SourceResolver` | Classifies publisher credibility tiers, computes lexical Jaccard Source Independence, and builds propagation trails distinguishing temporal origin from tier. |
-| **Semantic Reasoner** | `NLIReasoner` | Classifies stance (`SUPPORTS`, `CONTRADICTS`, `NEUTRAL`, `QUALIFIES`, `CONTEXTUALIZES`). |
-| **Grounded Synthesizer**| `GroundedSynthesizer` | Generates evidence-grounded narratives, inline `[Source, Date]` citations, and critical "What could change this?" hypotheses. |
-| **Event Streamer** | `InvestigationRepository` (SSE) | Server-Sent Events broadcasting real-time pipeline milestone telemetry. |
+| Layer | Implementation | Status | Honest Description |
+|---|---|---|---|
+| **Frontend Workstation** | Next.js 16 + TypeScript + Tailwind CSS | 🟢 Implemented | Stacked card layout with SSE event listener. Not yet 3-pane workstation. |
+| **Async Lifecycle** | FastAPI + `asyncio.create_task` | 🟢 Implemented | Single-process background tasks. Not production job queue. |
+| **SSE Telemetry** | In-memory `asyncio.Queue` | 🟢 Implemented | Works for single server. Not distributed (no Redis Pub/Sub). |
+| **Database** | SQLAlchemy 2.0 (SQLite / PostgreSQL) | 🟡 Partial | Stores JSON report blobs. Not normalized relational schema. |
+| **Claim Decomposer** | `ClaimExtractor` | 🟡 Heuristic | Rule-based verb-marker SVO extraction. Not dependency parsing or LLM. |
+| **Evidence Retriever** | `EvidenceRetriever` | 🟡 Basic | DuckDuckGo multi-query search + trafilatura scraping. Not multi-provider. |
+| **Passage Ranking** | Lexical word overlap | 🔴 Primitive | No BM25, no dense embeddings, no cross-encoder reranking. |
+| **Stance Classifier** | `NLIReasoner` | 🔴 Heuristic | Regex pattern matching for refutation/support keywords. Not semantic NLI. |
+| **Source Intelligence** | `SourceResolver` | 🟡 Basic | Tier classification + Jaccard independence + chronological sorting. Not provenance graph. |
+| **Evidence Summary** | `GroundedSynthesizer` | 🔴 Template | Deterministic concatenation. Not LLM generation. |
+| **Citation Check** | Lexical overlap (≥2 tokens) | 🔴 Weak | Cannot detect semantic contradiction in cited passage. |
+| **Security** | Hop-by-hop SSRF + explicit CORS | 🟢 Implemented | Blocks private subnets, loopback, cloud metadata. |
 
 ---
 
 ## 3. Verification Taxonomy
-- `SUPPORTED`: Fully corroborated by primary or multi-wire records.
-- `LIKELY_SUPPORTED`: Corroborated by majority consensus reporting.
-- `MIXED`: Disputed or conflicting assertions across reputable outlets.
-- `UNSUPPORTED`: No external evidence indexed.
-- `CONTRADICTED`: Directly refuted by primary or fact-checking records.
+- `SUPPORTED`: Corroborated by multiple independent sources.
+- `LIKELY_SUPPORTED`: Majority of discovered reporting corroborates.
+- `MIXED`: Reputable sources report conflicting evidence.
+- `UNSUPPORTED`: No authoritative external evidence discovered.
+- `CONTRADICTED`: Directly refuted by discovered reporting.
 - `OUTDATED`: Superseded by subsequent events.
 - `UNVERIFIABLE`: Private or untestable claim.
 - `DEVELOPING`: Active ongoing breaking story.
-- `MISCONTEXTUALIZED`: Genuine fact presented in misleading framing.
+- `MISCONTEXTUALIZED`: Genuine fact in misleading framing.
 - `OPINION`: Normative value judgment.

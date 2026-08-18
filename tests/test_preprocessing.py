@@ -3,7 +3,7 @@ Unit tests for text preprocessing.
 """
 
 import pytest
-from ml.preprocessing import clean_text
+from legacy.ml.preprocessing import clean_text
 
 def test_clean_text_basic():
     text = "Scientists publish a NEW study regarding climate change!"

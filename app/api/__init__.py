@@ -1,1 +1,1 @@
-"""API Package for TruthLens."""
+"""API Package for VERIDIAN."""

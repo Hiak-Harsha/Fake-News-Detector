@@ -173,9 +173,9 @@ class FullInvestigationReport(BaseModel):
     linguistic_signals: List[LinguisticSignal] = Field(default_factory=list)
     created_at: str = Field(default_factory=lambda: datetime.utcnow().strftime("%Y-%m-%d %H:%M:%SZ"))
     models_used: Dict[str, str] = Field(default_factory=lambda: {
-        "claim_extractor": "veridian-decomposer-v2",
-        "nli_reasoner": "veridian-nli-stance-v2",
-        "retriever": "multi-provider-wire-factcheck-v2"
+        "claim_extractor": "rule-based-svo-extractor-v2",
+        "nli_reasoner": "lexical-stance-classifier-v2",
+        "retriever": "duckduckgo-multi-query-v2"
     })
     epistemic_limitations: str = (
         "VERIDIAN synthesizes findings strictly based on publicly discoverable news wire records and fact-checking registries. "

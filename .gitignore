@@ -7,7 +7,10 @@ ENV/
 # Database
 *.db
 *.sqlite3
-veridian.db
+
+# Legacy binary artifacts (keep in legacy/ but don't track changes)
+legacy/data/*.csv
+legacy/models/*.pkl
 
 # Next.js & Node
 frontend/node_modules/

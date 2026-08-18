@@ -225,10 +225,10 @@ class InvestigationPipeline:
             linguistic_signals=linguistic_signals,
             created_at=self._get_utc_now(),
             models_used={
-                "claim_decomposition": "Veridian-Syntactic-Extractor-v2",
-                "nli_reasoner": "Veridian-Semantic-NLI-Engine-v2",
-                "retriever": "Multi-Provider-Live-Index-v2",
-                "provenance": "Jaccard-Lexical-Clustering-v2"
+                "claim_decomposition": "rule-based-svo-extractor-v2",
+                "nli_reasoner": "lexical-stance-classifier-v2",
+                "retriever": "duckduckgo-multi-query-v2",
+                "provenance": "jaccard-lexical-clustering-v2"
             },
             epistemic_limitations="Conclusions reflect indexed public records and external reporting alignment, not absolute metaphysical truth. Always cross-reference with primary institutional records."
         )

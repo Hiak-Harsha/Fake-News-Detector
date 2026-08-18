@@ -10,13 +10,13 @@ from typing import Optional, Tuple, List, Dict, Any
 import joblib
 import numpy as np
 
-from ml.preprocessing import clean_text
+from legacy.ml.preprocessing import clean_text
 from app.models.schemas import AnalysisResult
 from app.services.analyzer import analyze_linguistic_signals
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_MODEL_PATH = os.path.join(BASE_DIR, "models", "fake_news_model.pkl")
-DEFAULT_VECTORIZER_PATH = os.path.join(BASE_DIR, "models", "tfidf_vectorizer.pkl")
+DEFAULT_MODEL_PATH = os.path.join(BASE_DIR, "legacy", "models", "fake_news_model.pkl")
+DEFAULT_VECTORIZER_PATH = os.path.join(BASE_DIR, "legacy", "models", "tfidf_vectorizer.pkl")
 
 class NewsPredictor:
     """Service encapsulating baseline lexical screening."""

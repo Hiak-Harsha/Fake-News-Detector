@@ -1,1 +1,1 @@
-"""Test Suite for TruthLens."""
+"""Test Suite for VERIDIAN."""
