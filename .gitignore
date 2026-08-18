@@ -4,6 +4,16 @@ env/
 ENV/
 .env
 
+# Database
+*.db
+*.sqlite3
+veridian.db
+
+# Next.js & Node
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
 # Python Bytecode & Cache
 __pycache__/
 *.py[cod]
