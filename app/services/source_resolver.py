@@ -1,172 +1,210 @@
 """
 VERIDIAN Source Intelligence & Provenance Engine.
-Analyzes publisher tiers, detects duplicate wire syndication vs independent reporting,
-computes Source Independence Scores, and maps information propagation trails.
+Classifies institutional publisher credibility tiers, computes lexical Jaccard Source Independence,
+sorts true publication chronology, and constructs information propagation trees.
 """
 
-from typing import List, Dict, Set, Tuple, Any
-from app.models.entities import SourceEntity, SourceTier, SourceTrailNode, EvidenceItem
-
-DOMAIN_TIER_MAPPING: Dict[str, SourceTier] = {
-    # Government & International
-    "gov": SourceTier.GOVERNMENT,
-    "whitehouse.gov": SourceTier.GOVERNMENT,
-    "who.int": SourceTier.INTERNATIONAL_ORGANIZATION,
-    "un.org": SourceTier.INTERNATIONAL_ORGANIZATION,
-    "cdc.gov": SourceTier.GOVERNMENT,
-    "nasa.gov": SourceTier.GOVERNMENT,
-    
-    # Scientific & Academic
-    "nature.com": SourceTier.SCIENTIFIC_PAPER,
-    "science.org": SourceTier.SCIENTIFIC_PAPER,
-    "thelancet.com": SourceTier.SCIENTIFIC_PAPER,
-    "nejm.org": SourceTier.SCIENTIFIC_PAPER,
-    "nih.gov": SourceTier.SCIENTIFIC_PAPER,
-    "arxiv.org": SourceTier.SCIENTIFIC_PAPER,
-
-    # Wire Services
-    "reuters.com": SourceTier.WIRE_SERVICE,
-    "apnews.com": SourceTier.WIRE_SERVICE,
-    "afp.com": SourceTier.WIRE_SERVICE,
-    "bloomberg.com": SourceTier.WIRE_SERVICE,
-
-    # Established News Outlets
-    "bbc.com": SourceTier.ESTABLISHED_NEWS,
-    "bbc.co.uk": SourceTier.ESTABLISHED_NEWS,
-    "nytimes.com": SourceTier.ESTABLISHED_NEWS,
-    "washingtonpost.com": SourceTier.ESTABLISHED_NEWS,
-    "theguardian.com": SourceTier.ESTABLISHED_NEWS,
-    "wsj.com": SourceTier.ESTABLISHED_NEWS,
-    "economist.com": SourceTier.ESTABLISHED_NEWS,
-
-    # Fact-Checking Registries
-    "snopes.com": SourceTier.FACT_CHECKER,
-    "politifact.com": SourceTier.FACT_CHECKER,
-    "factcheck.org": SourceTier.FACT_CHECKER,
-    "fullfact.org": SourceTier.FACT_CHECKER,
-
-    # Aggregators & Social
-    "yahoo.com": SourceTier.AGGREGATOR,
-    "msn.com": SourceTier.AGGREGATOR,
-    "reddit.com": SourceTier.SOCIAL_MEDIA,
-    "twitter.com": SourceTier.SOCIAL_MEDIA,
-    "x.com": SourceTier.SOCIAL_MEDIA,
-}
+import re
+import urllib.parse
+from datetime import datetime, timezone
+from typing import List, Dict, Tuple, Optional, Set, Any
+from app.models.entities import (
+    SourceEntity,
+    SourceTier,
+    SourceTrailNode,
+    TimelineEvent,
+    EvidenceItem
+)
 
 class SourceResolver:
-    """Classifies sources, tracks syndication, and builds propagation trails."""
+    def __init__(self):
+        # Curated domain classification maps
+        self.government_tld = [".gov", ".mil", ".gov.uk", ".gov.in", ".europa.eu", ".who.int", ".un.org", ".nih.gov", ".cdc.gov", ".nasa.gov"]
+        self.scientific_domains = ["nature.com", "science.org", "thelancet.com", "cell.com", "nejm.org", "pnas.org", "arxiv.org", "biorxiv.org"]
+        self.wire_domains = ["reuters.com", "apnews.com", "afp.com", "bloomberg.com", "upi.com"]
+        self.established_news = ["nytimes.com", "washingtonpost.com", "bbc.com", "bbc.co.uk", "theguardian.com", "wsj.com", "ft.com", "economist.com", "aljazeera.com"]
+        self.fact_checkers = ["snopes.com", "factcheck.org", "politifact.com", "fullfact.org", "leadstories.com", "afpfactcheck.com"]
+        self.aggregators = ["msn.com", "yahoo.com", "news.google.com", "reddit.com", "medium.com", "substack.com"]
 
-    @staticmethod
-    def classify_domain(domain: str) -> SourceTier:
-        domain_clean = domain.lower().replace("www.", "")
-        if domain_clean in DOMAIN_TIER_MAPPING:
-            return DOMAIN_TIER_MAPPING[domain_clean]
-        
-        if domain_clean.endswith(".gov"):
+    def extract_domain(self, url: str) -> str:
+        """Extracts cleaned base domain from URL."""
+        if not url:
+            return "unknown"
+        try:
+            parsed = urllib.parse.urlparse(url)
+            netloc = parsed.netloc.lower()
+            if netloc.startswith("www."):
+                netloc = netloc[4:]
+            return netloc or "unknown"
+        except Exception:
+            return "unknown"
+
+    def classify_domain(self, domain: str) -> SourceTier:
+        """Assigns an institutional publisher tier to a domain."""
+        domain = domain.lower().strip()
+
+        # 1. Government & International
+        if any(domain.endswith(tld) for tld in self.government_tld):
             return SourceTier.GOVERNMENT
-        if domain_clean.endswith(".edu"):
+
+        # 2. Peer-reviewed Scientific Repositories
+        if any(d in domain for d in self.scientific_domains):
             return SourceTier.SCIENTIFIC_PAPER
-        if domain_clean.endswith(".org"):
-            return SourceTier.SPECIALIST_PUBLICATION
-        
-        return SourceTier.ESTABLISHED_NEWS if any(w in domain_clean for w in ["news", "times", "post", "tribune", "herald", "daily", "chronicle"]) else SourceTier.UNKNOWN
 
-    def compute_jaccard_similarity(self, text_a: str, text_b: str) -> float:
-        words_a = set(text_a.lower().split())
-        words_b = set(text_b.lower().split())
-        if not words_a or not words_b:
-            return 0.0
-        intersection = words_a.intersection(words_b)
-        union = words_a.union(words_b)
-        return len(intersection) / len(union)
+        # 3. Mainstream Wire Agencies
+        if any(d in domain for d in self.wire_domains):
+            return SourceTier.WIRE_SERVICE
 
-    def calculate_source_independence(self, evidence_list: Any) -> Tuple[float, int]:
+        # 4. Certified Fact-Check Registries
+        if any(d in domain for d in self.fact_checkers):
+            return SourceTier.FACT_CHECKER
+
+        # 5. Established International & National News
+        if any(d in domain for d in self.established_news):
+            return SourceTier.ESTABLISHED_NEWS
+
+        # 6. Aggregators / Platforms
+        if any(d in domain for d in self.aggregators):
+            return SourceTier.AGGREGATOR
+
+        return SourceTier.UNKNOWN
+
+    def parse_publication_date(self, date_str: Optional[str]) -> Optional[datetime]:
+        """Parses various date formats into a standard datetime object."""
+        if not date_str or not date_str.strip():
+            return None
+
+        date_str = date_str.strip()
+        # ISO format: 2026-08-18T10:00:00Z
+        for fmt in [
+            "%Y-%m-%dT%H:%M:%SZ",
+            "%Y-%m-%d %H:%M:%SZ",
+            "%Y-%m-%d",
+            "%d %b %Y",
+            "%B %d, %Y",
+            "%b %d, %Y"
+        ]:
+            try:
+                return datetime.strptime(date_str, fmt).replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+
+        # Regex fallback for year-month-day
+        match = re.search(r"(\d{4})-(\d{2})-(\d{2})", date_str)
+        if match:
+            try:
+                return datetime(int(match.group(1)), int(match.group(2)), int(match.group(3)), tzinfo=timezone.utc)
+            except Exception:
+                pass
+
+        return None
+
+    def calculate_source_independence(
+        self,
+        evidence_items: List[Any]
+    ) -> Tuple[float, int]:
         """
-        Evaluates lexical overlap across retrieved evidence snippets or raw strings.
-        Returns:
-            (independence_score, count_of_independent_source_clusters)
+        Calculates a Source Independence Score (0-100%) by clustering text snippets
+        with Jaccard similarity to detect duplicate syndicated wire copy vs distinct newsrooms.
         """
-        if not evidence_list or len(evidence_list) <= 1:
-            return 100.0, len(evidence_list) if evidence_list else 0
+        if not evidence_items:
+            return 100.0, 0
 
         # Extract text snippets
-        snippets: List[str] = [
-            ev.snippet if hasattr(ev, "snippet") else str(ev)
-            for ev in evidence_list
-        ]
+        snippets: List[str] = []
+        for item in evidence_items:
+            if isinstance(item, str):
+                snippets.append(item)
+            elif hasattr(item, "snippet"):
+                snippets.append(item.snippet)
 
-        n = len(snippets)
-        high_overlap_pairs = 0
-        total_pairs = 0
-        independent_clusters: List[List[str]] = []
+        if len(snippets) <= 1:
+            return 100.0, len(snippets)
 
-        for i in range(n):
-            assigned_cluster = False
-            for cluster in independent_clusters:
-                sim = self.compute_jaccard_similarity(snippets[i], cluster[0])
-                if sim >= 0.40:
-                    cluster.append(snippets[i])
-                    assigned_cluster = True
+        clusters: List[List[str]] = []
+
+        for snippet in snippets:
+            tokens = set(re.findall(r"\w+", snippet.lower()))
+            if not tokens:
+                continue
+
+            matched_cluster = False
+            for cluster in clusters:
+                cluster_tokens = set(re.findall(r"\w+", cluster[0].lower()))
+                union = len(tokens.union(cluster_tokens))
+                jaccard = len(tokens.intersection(cluster_tokens)) / union if union > 0 else 0
+
+                if jaccard > 0.45:  # High textual similarity indicating syndicated copy
+                    cluster.append(snippet)
+                    matched_cluster = True
                     break
-            if not assigned_cluster:
-                independent_clusters.append([snippets[i]])
 
-            for j in range(i + 1, n):
-                total_pairs += 1
-                sim = self.compute_jaccard_similarity(snippets[i], snippets[j])
-                if sim >= 0.40:
-                    high_overlap_pairs += 1
+            if not matched_cluster:
+                clusters.append([snippet])
 
-        if total_pairs == 0:
-            return 100.0, len(independent_clusters)
+        num_clusters = max(len(clusters), 1)
+        total_items = len(snippets)
 
-        syndication_ratio = high_overlap_pairs / total_pairs
-        independence_score = max(20.0, round((1.0 - syndication_ratio) * 100.0, 1))
-        return independence_score, len(independent_clusters)
+        # Independence ratio: distinct clusters / total reporting outlets
+        ratio = num_clusters / total_items
+        independence_score = round(min(100.0, max(20.0, ratio * 100.0)), 1)
 
-    def build_propagation_trail(self, sources: List[SourceEntity]) -> List[SourceTrailNode]:
+        return independence_score, num_clusters
+
+    def build_provenance_trail(
+        self,
+        sources: List[SourceEntity],
+        evidence_items: List[EvidenceItem]
+    ) -> List[SourceTrailNode]:
         """
-        Constructs the information propagation sequence distinguishing publisher tier from temporal origin.
+        Constructs a structured information propagation sequence:
+        1. Sorts sources chronologically by parsed publication date.
+        2. Identifies the true earliest discovered origin.
+        3. Identifies downstream citations and syndications.
         """
         if not sources:
             return []
 
-        # Find earliest discovered origin if timestamps exist, otherwise wire/primary
-        earliest_idx = 0
-        for i, src in enumerate(sources):
-            if src.published_at:
-                # If timestamp available, earliest date takes precedence
-                earliest_idx = i
-                break
+        # Sort sources: ones with known parsed dates come first in chronological order
+        dated_sources: List[Tuple[Optional[datetime], SourceEntity]] = []
+        for src in sources:
+            dt = self.parse_publication_date(src.published_at)
+            dated_sources.append((dt, src))
 
-        trail_nodes: List[SourceTrailNode] = []
-        root_source = sources[earliest_idx]
-        
-        trail_nodes.append(
-            SourceTrailNode(
-                source_id=root_source.id,
-                source_name=root_source.name,
-                published_time=root_source.published_at,
-                tier=root_source.tier,
-                is_earliest_origin=True,
-                cites=[],
-                relationship_to_parent="Original Origin"
-            )
-        )
+        # Sort: valid datetimes sorted ascending, None dates placed afterwards
+        dated_sources.sort(key=lambda x: (x[0] is None, x[0] or datetime.max.replace(tzinfo=timezone.utc)))
 
-        for i, src in enumerate(sources):
-            if i == earliest_idx:
-                continue
-            trail_nodes.append(
+        trail: List[SourceTrailNode] = []
+        root_source = dated_sources[0][1]
+
+        for idx, (dt, src) in enumerate(dated_sources):
+            is_earliest = (idx == 0)
+            src.is_earliest_discovered_origin = is_earliest
+
+            # Determine relationship
+            if is_earliest:
+                rel = "Earliest Discovered Origin"
+                cites = []
+            elif src.tier in [SourceTier.GOVERNMENT, SourceTier.PRIMARY_DOCUMENT, SourceTier.SCIENTIFIC_PAPER]:
+                rel = "Independent Institutional Record"
+                cites = []
+            elif src.tier == SourceTier.WIRE_SERVICE:
+                rel = f"Wire Syndication / Corroboration of {root_source.name}"
+                cites = [root_source.name]
+            else:
+                rel = f"Secondary Reporting citing {root_source.name}"
+                cites = [root_source.name]
+
+            trail.append(
                 SourceTrailNode(
                     source_id=src.id,
                     source_name=src.name,
-                    published_time=src.published_at,
+                    published_time=src.published_at or (dt.strftime("%d %b %Y") if dt else "Recent"),
                     tier=src.tier,
-                    is_earliest_origin=False,
-                    cites=[root_source.id],
-                    relationship_to_parent="Corroborates / Reports from"
+                    is_earliest_origin=is_earliest,
+                    cites=cites,
+                    relationship_to_parent=rel
                 )
             )
 
-        return trail_nodes
+        return trail

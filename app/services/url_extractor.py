@@ -1,125 +1,151 @@
 """
-URL Ingestion and Web Article Extractor for TruthLens.
-Extracts title, clean body content, author, publication date, and domain metadata with SSRF protection.
+VERIDIAN Content & Document Extraction Engine.
+Extracts clean main-text content from public web articles with hop-by-hop SSRF protection,
+and parses local document formats (.txt, .md, .pdf).
 """
 
-from urllib.parse import urlparse
-from typing import Dict, Any, Optional
+import io
 import ipaddress
 import socket
-import re
+import urllib.parse
+from typing import Dict, Any, Optional
+import httpx
+import trafilatura
 
-BLOCKED_IP_NETWORKS = [
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("172.16.0.0/12"),
-    ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("169.254.0.0/16"),  # Link-local / Cloud metadata endpoint
-    ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("fc00::/7"),
-    ipaddress.ip_network("fe80::/10"),
-]
+try:
+    from pypdf import PdfReader
+except ImportError:
+    PdfReader = None
 
 class URLExtractor:
-    """Extracts article content and metadata from public web URLs with SSRF safeguards."""
+    def __init__(self):
+        self.blocked_hosts = {
+            "localhost",
+            "127.0.0.1",
+            "0.0.0.0",
+            "169.254.169.254",  # AWS/GCP metadata service
+            "metadata.google.internal",
+            "metadata.azure.com",
+        }
+        self.timeout = 7.0
 
-    @staticmethod
-    def is_safe_url(url: str) -> bool:
-        """Validates that a URL uses HTTP/HTTPS and does not target private IP ranges (SSRF defense)."""
+    def is_safe_url(self, url: str) -> bool:
+        """
+        Validates whether a URL resolves to a safe public destination and does not target internal subnets.
+        """
         try:
-            parsed = urlparse(url)
+            parsed = urllib.parse.urlparse(url)
             if parsed.scheme not in ["http", "https"]:
                 return False
-            
+
             hostname = parsed.hostname
-            if not hostname:
+            if not hostname or hostname.lower() in self.blocked_hosts:
                 return False
 
-            if hostname.lower() in ["localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata.google.internal"]:
-                return False
-
-            # Resolve DNS to check against private subnets
-            ip_str = socket.gethostbyname(hostname)
-            ip_obj = ipaddress.ip_address(ip_str)
-
-            for net in BLOCKED_IP_NETWORKS:
-                if ip_obj in net:
+            # Resolve DNS to IP and check private subnet boundaries
+            addr_info = socket.getaddrinfo(hostname, None)
+            for item in addr_info:
+                ip_str = item[4][0]
+                ip = ipaddress.ip_address(ip_str)
+                if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
                     return False
 
             return True
         except Exception:
             return False
 
-    @staticmethod
-    def extract_domain(url: str) -> str:
-        try:
-            parsed = urlparse(url)
-            domain = parsed.netloc.lower()
-            if domain.startswith("www."):
-                domain = domain[4:]
-            return domain
-        except Exception:
-            return "unknown-source.com"
-
-    def fetch_and_extract(self, url: str) -> Dict[str, Any]:
+    def extract_article(self, url: str) -> Dict[str, Any]:
         """
-        Fetches webpage content and extracts structured article text and metadata.
+        Fetches web page content with hop-by-hop SSRF protection preventing 302 private redirects.
         """
         if not self.is_safe_url(url):
-            raise ValueError(f"Invalid or prohibited URL. Access to local/private network addresses is blocked for security.")
-
-        domain = self.extract_domain(url)
-        title = ""
-        text = ""
-        author = None
-        date = None
+            return {
+                "error": "URL failed security validation (Private/Restricted Subnet Target).",
+                "text": "",
+                "title": ""
+            }
 
         try:
-            import trafilatura
-            downloaded = trafilatura.fetch_url(url)
-            if downloaded:
-                text = trafilatura.extract(
-                    downloaded,
-                    include_comments=False,
-                    include_tables=True,
-                    no_fallback=False
-                ) or ""
-                metadata = trafilatura.extract_metadata(downloaded)
-                if metadata:
-                    title = metadata.title or ""
-                    author = metadata.author
-                    date = metadata.date
+            # Hop-by-hop safe redirect fetcher
+            current_url = url
+            content = None
+            max_redirects = 5
+
+            with httpx.Client(timeout=self.timeout) as client:
+                for _ in range(max_redirects):
+                    if not self.is_safe_url(current_url):
+                        return {"error": "Redirect target failed SSRF security validation.", "text": "", "title": ""}
+
+                    response = client.get(current_url, follow_redirects=False, headers={"User-Agent": "Veridian-Research-Agent/2.0"})
+                    if response.is_redirect:
+                        current_url = response.headers.get("Location", "")
+                        if not current_url:
+                            break
+                        # Handle relative redirects
+                        current_url = urllib.parse.urljoin(url, current_url)
+                        continue
+                    else:
+                        content = response.text
+                        break
+
+            if not content:
+                content = trafilatura.fetch_url(url)
+
+            if not content:
+                return {"error": "Failed to fetch webpage content.", "text": "", "title": ""}
+
+            extracted_text = trafilatura.extract(content, include_comments=False, include_tables=False)
+            metadata = trafilatura.extract_metadata(content)
+
+            title = metadata.title if metadata and metadata.title else ""
+            author = metadata.author if metadata and metadata.author else ""
+            date = metadata.date if metadata and metadata.date else ""
+
+            return {
+                "title": title,
+                "text": extracted_text or "",
+                "author": author,
+                "date": date,
+                "url": url,
+                "domain": urllib.parse.urlparse(url).netloc
+            }
         except Exception as e:
-            print(f"Trafilatura extraction failed for {url}: {e}")
+            return {"error": f"Extraction error: {str(e)}", "text": "", "title": ""}
 
-        # Fallback if trafilatura did not extract clean text
-        if not text.strip():
-            try:
-                import httpx
-                resp = httpx.get(url, timeout=10.0, follow_redirects=True, headers={
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-                })
-                if resp.status_code == 200:
-                    raw_html = resp.text
-                    match = re.search(r'<title>(.*?)</title>', raw_html, re.IGNORECASE | re.DOTALL)
-                    if match:
-                        title = match.group(1).strip()
-                    text = re.sub(r'<script.*?</script>', '', raw_html, flags=re.DOTALL | re.IGNORECASE)
-                    text = re.sub(r'<style.*?</style>', '', text, flags=re.DOTALL | re.IGNORECASE)
-                    text = re.sub(r'<.*?>', ' ', text)
-                    text = re.sub(r'\s+', ' ', text).strip()
-            except Exception as e:
-                print(f"Fallback HTTP fetch failed for {url}: {e}")
+    def extract_document_file(self, file_bytes: bytes, filename: str) -> Dict[str, Any]:
+        """
+        Extracts raw text from uploaded document files (.pdf, .txt, .md).
+        """
+        filename_lower = filename.lower()
 
-        if not title:
-            title = f"Report from {domain}"
+        try:
+            # 1. Plain Text / Markdown
+            if filename_lower.endswith((".txt", ".md", ".csv")):
+                text = file_bytes.decode("utf-8", errors="replace")
+                return {"title": filename, "text": text, "format": "text"}
 
-        return {
-            "url": url,
-            "domain": domain,
-            "title": title,
-            "text": text[:15000] if text else "",
-            "author": author,
-            "published_at": date,
-            "success": bool(text.strip())
-        }
+            # 2. PDF Documents
+            elif filename_lower.endswith(".pdf"):
+                if PdfReader is None:
+                    return {"error": "PDF parser (pypdf) is not installed in the environment.", "text": ""}
+
+                pdf_file = io.BytesIO(file_bytes)
+                reader = PdfReader(pdf_file)
+                extracted_pages = []
+                for page in reader.pages[:20]:  # Max 20 pages
+                    p_text = page.extract_text()
+                    if p_text:
+                        extracted_pages.append(p_text.strip())
+
+                full_text = "\n\n".join(extracted_pages)
+                return {
+                    "title": filename,
+                    "text": full_text,
+                    "format": "pdf",
+                    "pages_count": len(reader.pages)
+                }
+
+            else:
+                return {"error": f"Unsupported document format: {filename}", "text": ""}
+        except Exception as e:
+            return {"error": f"Failed to parse document: {str(e)}", "text": ""}

@@ -1,22 +1,24 @@
-"""Services Package."""
-from app.services.analyzer import analyze_linguistic_signals
-from app.services.predictor import NewsPredictor
+"""
+VERIDIAN core service modules.
+"""
+
+from app.services.pipeline import InvestigationPipeline
 from app.services.claim_extractor import ClaimExtractor
 from app.services.evidence_retriever import EvidenceRetriever
 from app.services.source_resolver import SourceResolver
 from app.services.nli_reasoner import NLIReasoner
 from app.services.synthesizer import GroundedSynthesizer
+from app.services.investigation_repo import investigation_repo, InvestigationRepository
 from app.services.url_extractor import URLExtractor
-from app.services.pipeline import TruthLensPipeline
 
 __all__ = [
-    "analyze_linguistic_signals",
-    "NewsPredictor",
+    "InvestigationPipeline",
     "ClaimExtractor",
     "EvidenceRetriever",
     "SourceResolver",
     "NLIReasoner",
     "GroundedSynthesizer",
-    "URLExtractor",
-    "TruthLensPipeline"
+    "investigation_repo",
+    "InvestigationRepository",
+    "URLExtractor"
 ]

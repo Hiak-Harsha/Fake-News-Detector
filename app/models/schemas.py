@@ -1,5 +1,5 @@
 """
-Data schemas and result models for TruthLens verification.
+Surface linguistic screening schemas for VERIDIAN.
 """
 
 from dataclasses import dataclass, field
@@ -25,10 +25,10 @@ class TextStatistics:
 class AnalysisResult:
     raw_text: str
     clean_text: str
-    label: str  # 'Likely Misleading' | 'Uncertain / Mixed' | 'Likely Authentic Patterns'
-    raw_prediction: str  # 'FAKE' | 'REAL'
-    confidence: float  # 0.0 to 1.0 (calibrated probability)
-    signal_strength: str  # 'High Risk' | 'Moderate Risk' | 'Low Risk'
+    label: str
+    raw_prediction: str
+    confidence: float
+    signal_strength: str
     influential_terms: List[Dict[str, Any]] = field(default_factory=list)
     signals: List[LinguisticSignal] = field(default_factory=list)
     stats: Optional[TextStatistics] = None

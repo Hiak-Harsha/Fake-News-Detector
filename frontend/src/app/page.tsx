@@ -10,7 +10,12 @@ import SourcePanel from "@/components/investigation/SourcePanel";
 import GroundedSynthesis from "@/components/investigation/GroundedSynthesis";
 import HistoryFeed from "@/components/investigation/HistoryFeed";
 import { FullInvestigationReport, InvestigationProgressEvent } from "@/types/investigation";
-import { createInvestigation, getInvestigation, subscribeInvestigationEvents } from "@/lib/api";
+import {
+  createInvestigation,
+  uploadDocumentFile,
+  getInvestigation,
+  subscribeInvestigationEvents
+} from "@/lib/api";
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<string>("investigate");
@@ -19,8 +24,8 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<FullInvestigationReport | null>(null);
   const [liveEvents, setLiveEvents] = useState<InvestigationProgressEvent[]>([]);
+  const [currentInvId, setCurrentInvId] = useState<string | null>(null);
 
-  // Apply dark mode class to document element
   useEffect(() => {
     if (isDarkMode) {
       document.documentElement.classList.add("dark");
@@ -40,11 +45,73 @@ export default function HomePage() {
     setLiveEvents([]);
 
     try {
-      const result = await createInvestigation(input, mode, depth);
-      setReport(result);
+      // 1. Dispatch async investigation (<50ms)
+      const res = await createInvestigation(input, mode, depth);
+      const invId = res.investigation_id;
+      setCurrentInvId(invId);
+
+      // 2. Open live SSE event stream
+      const unsubscribe = subscribeInvestigationEvents(
+        invId,
+        (evt) => {
+          setLiveEvents((prev) => [...prev, evt]);
+        },
+        async () => {
+          // Investigation completed: fetch finalized report
+          try {
+            const finalReport = await getInvestigation(invId);
+            setReport(finalReport);
+          } catch (fetchErr: any) {
+            setError(fetchErr.message || "Failed to retrieve finalized investigation report.");
+          } finally {
+            setIsLoading(false);
+          }
+        },
+        (err) => {
+          console.error("SSE Stream error:", err);
+        }
+      );
     } catch (err: any) {
-      setError(err.message || "An unexpected error occurred during the investigation.");
-    } finally {
+      setError(err.message || "An unexpected error occurred during dispatch.");
+      setIsLoading(false);
+    }
+  };
+
+  const handleUploadDocument = async (
+    file: File,
+    depth: "QUICK" | "DEEP" | "FORENSIC"
+  ) => {
+    setIsLoading(true);
+    setError(null);
+    setReport(null);
+    setLiveEvents([]);
+
+    try {
+      const res = await uploadDocumentFile(file, depth);
+      const invId = res.investigation_id;
+      setCurrentInvId(invId);
+
+      subscribeInvestigationEvents(
+        invId,
+        (evt) => {
+          setLiveEvents((prev) => [...prev, evt]);
+        },
+        async () => {
+          try {
+            const finalReport = await getInvestigation(invId);
+            setReport(finalReport);
+          } catch (fetchErr: any) {
+            setError(fetchErr.message || "Failed to retrieve document investigation report.");
+          } finally {
+            setIsLoading(false);
+          }
+        },
+        (err) => {
+          console.error("SSE Stream error:", err);
+        }
+      );
+    } catch (err: any) {
+      setError(err.message || "Document upload failed.");
       setIsLoading(false);
     }
   };
@@ -84,14 +151,18 @@ export default function HomePage() {
 
             {/* Smart Input Composer */}
             <div className="max-w-3xl mx-auto">
-              <InputComposer onSubmit={handleStartInvestigation} isLoading={isLoading} />
+              <InputComposer
+                onSubmit={handleStartInvestigation}
+                onUploadFile={handleUploadDocument}
+                isLoading={isLoading}
+              />
             </div>
 
             {/* Error Banner */}
             {error && (
               <div className="max-w-3xl mx-auto p-4 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-start justify-between">
                 <div>
-                  <strong>Investigation Error:</strong> {error}
+                  <strong>Investigation Notice:</strong> {error}
                 </div>
                 <button onClick={() => setError(null)} className="text-xs underline ml-4 cursor-pointer">
                   Dismiss
@@ -99,7 +170,7 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* Live Progress Stepper */}
+            {/* Live Progress Stepper (Real-time SSE) */}
             {isLoading && (
               <div className="max-w-3xl mx-auto">
                 <ProgressTimeline events={liveEvents} />

@@ -1,106 +1,163 @@
 """
-Natural Language Inference (NLI) and Claim-Evidence Reasoning Engine for TruthLens.
-Evaluates semantic stance (SUPPORTS, CONTRADICTS, NEUTRAL) and computes claim verification statuses.
+VERIDIAN Semantic NLI & Stance Reasoner.
+Evaluates relationship between atomic claims and retrieved evidence passages using semantic entailment,
+explicit negation detection, numerical comparison, and contextual qualification.
 """
 
-from typing import List, Tuple
 import re
-
-from app.models.entities import AtomicClaim, EvidenceItem, VerificationStatus
-
-# Refutation and debunking semantic cues
-CONTRADICTION_CUES = [
-    "false", "debunked", "unfounded", "hoax", "inaccurate", "misleading",
-    "no evidence", "refuted", "denied", "fabricated", "incorrect", "disproven",
-    "contrary to claims", "does not show", "misrepresented", "altered"
-]
-
-# Corroboration semantic cues
-SUPPORT_CUES = [
-    "confirmed", "verified", "announced", "published", "proved", "reported by",
-    "official statement", "found that", "shows that", "data reveals",
-    "peer-reviewed", "documented", "authorized", "approved"
-]
+from typing import List, Tuple, Dict, Any
+from app.models.entities import (
+    AtomicClaim,
+    EvidenceItem,
+    VerificationStatus,
+    EvidenceRelationship,
+    CounterEvidenceBundle
+)
 
 class NLIReasoner:
-    """Evaluates semantic agreement and computes multi-dimensional claim verdicts."""
+    def __init__(self):
+        # Direct negation and refutation markers
+        self.refutation_patterns = [
+            re.compile(r"\b(?:no\s+evidence\s+(?:that|of|to\s+support)|false\s+claim|debunked|hoax|unfounded|fabricated|misleading|incorrectly\s+claimed)\b", re.IGNORECASE),
+            re.compile(r"\b(?:denied|refuted|rejected|dismissed|disproven|disproved)\s+(?:reports|claims|allegations|that)\b", re.IGNORECASE),
+            re.compile(r"\b(?:did\s+not|does\s+not|was\s+not|were\s+not|has\s+not|have\s+not)\s+(?:occur|happen|find|show|support|approve|authorize)\b", re.IGNORECASE),
+            re.compile(r"\b(?:contrary\s+to\s+claims|fact\s+check:\s*false)\b", re.IGNORECASE)
+        ]
 
-    def score_evidence_relationship(self, claim_text: str, snippet: str) -> Tuple[str, float]:
+        # Corroboration and confirmation markers
+        self.support_patterns = [
+            re.compile(r"\b(?:confirmed|verified|documented|demonstrated|established|substantiated|proved|corroborated)\b", re.IGNORECASE),
+            re.compile(r"\b(?:findings\s+show|data\s+shows|study\s+reveals|report\s+indicates|official\s+announcement)\b", re.IGNORECASE),
+            re.compile(r"\b(?:successfully|increased\s+by|achieved|recorded|published\s+in)\b", re.IGNORECASE)
+        ]
+
+        # Qualification and contextual markers
+        self.qualifier_patterns = [
+            re.compile(r"\b(?:preliminary|early\s+stage|pending\s+review|not\s+yet\s+peer-reviewed|subject\s+to\s+approval)\b", re.IGNORECASE),
+            re.compile(r"\b(?:partially|under\s+specific\s+conditions|only\s+applies\s+to|with\s+limitations)\b", re.IGNORECASE),
+            re.compile(r"\b(?:outdated|superseded|revised\s+in|previously\s+thought)\b", re.IGNORECASE)
+        ]
+
+    def classify_stance(self, claim: str, evidence_snippet: str) -> Tuple[EvidenceRelationship, float]:
         """
-        Determines whether an evidence passage supports, contradicts, or is neutral towards a claim.
-        Returns: (relationship, confidence_score)
+        Determines the semantic stance of an evidence passage relative to a claim.
+        Returns (relationship, confidence).
         """
-        claim_lower = claim_text.lower()
-        snippet_lower = snippet.lower()
+        c_lower = claim.lower()
+        e_lower = evidence_snippet.lower()
 
-        # Check for direct debunking / contradiction keywords
-        contradiction_hits = sum(1 for cue in CONTRADICTION_CUES if cue in snippet_lower)
-        support_hits = sum(1 for cue in SUPPORT_CUES if cue in snippet_lower)
+        # 1. Check for refutation / contradiction
+        for pat in self.refutation_patterns:
+            if pat.search(e_lower):
+                # Ensure the evidence actually discusses the subject of the claim
+                claim_tokens = [w for w in re.findall(r"\w+", c_lower) if len(w) > 3]
+                evidence_tokens = set(re.findall(r"\w+", e_lower))
+                if any(t in evidence_tokens for t in claim_tokens):
+                    return EvidenceRelationship.CONTRADICTS, 0.88
 
-        # Keyword intersection
-        claim_tokens = set(re.findall(r'\b[a-zA-Z]{4,}\b', claim_lower))
-        snippet_tokens = set(re.findall(r'\b[a-zA-Z]{4,}\b', snippet_lower))
-        overlap = len(claim_tokens.intersection(snippet_tokens))
+        # 2. Check for temporal outdating / contextual qualification
+        for pat in self.qualifier_patterns:
+            if pat.search(e_lower):
+                if "outdated" in e_lower or "superseded" in e_lower:
+                    return EvidenceRelationship.OUTDATES, 0.82
+                return EvidenceRelationship.QUALIFIES, 0.78
 
-        if contradiction_hits >= 1:
-            return "CONTRADICTS", min(0.95, 0.65 + (contradiction_hits * 0.15))
-        elif support_hits >= 1 and overlap >= 2:
-            return "SUPPORTS", min(0.92, 0.60 + (support_hits * 0.12))
-        elif overlap >= 3:
-            return "SUPPORTS", 0.70
-        else:
-            return "NEUTRAL", 0.50
+        # 3. Check for corroboration / support
+        support_matches = sum(1 for pat in self.support_patterns if pat.search(e_lower))
+        if support_matches >= 1:
+            # Check lexical semantic entity overlap
+            c_words = set(re.findall(r"\w+", c_lower))
+            e_words = set(re.findall(r"\w+", e_lower))
+            overlap = len(c_words.intersection(e_words)) / max(len(c_words), 1)
 
-    def evaluate_claim(self, claim: AtomicClaim, evidence_list: List[EvidenceItem]) -> AtomicClaim:
+            if overlap >= 0.25:
+                return EvidenceRelationship.SUPPORTS, min(0.95, 0.65 + (overlap * 0.35))
+            else:
+                return EvidenceRelationship.PARTIALLY_SUPPORTS, 0.68
+
+        # 4. Check for statistical numerical agreement
+        claim_nums = set(re.findall(r"\b\d+(?:\.\d+)?%?\b", c_lower))
+        ev_nums = set(re.findall(r"\b\d+(?:\.\d+)?%?\b", e_lower))
+        if claim_nums and ev_nums:
+            if claim_nums.issubset(ev_nums):
+                return EvidenceRelationship.SUPPORTS, 0.85
+            elif len(claim_nums.intersection(ev_nums)) == 0 and len(claim_nums) > 0 and len(ev_nums) > 0:
+                # Contradicting numbers on the same topic
+                return EvidenceRelationship.CONTRADICTS, 0.80
+
+        # 5. Default semantic overlap check
+        c_words = set(re.findall(r"\w+", c_lower))
+        e_words = set(re.findall(r"\w+", e_lower))
+        overlap = len(c_words.intersection(e_words)) / max(len(c_words), 1)
+
+        if overlap >= 0.40:
+            return EvidenceRelationship.SUPPORTS, 0.72
+        elif overlap >= 0.20:
+            return EvidenceRelationship.CONTEXTUALIZES, 0.60
+
+        return EvidenceRelationship.NEUTRAL, 0.50
+
+    def evaluate_claim(self, claim: AtomicClaim) -> AtomicClaim:
         """
-        Synthesizes multiple evidence items to assign a definitive VerificationStatus to the claim.
+        Synthesizes all evidence relationships into a final verification status for the claim.
         """
-        if not evidence_list:
+        if not claim.evidence:
             claim.status = VerificationStatus.UNVERIFIABLE
-            claim.confidence_score = 30.0
-            claim.explanation = "No external corroborating or refuting evidence could be retrieved."
+            claim.confidence_score = 0.40
+            claim.explanation = "No authoritative independent evidence found in indexed public records."
             return claim
 
-        support_count = 0
-        contradict_count = 0
-        neutral_count = 0
+        supports_count = 0
+        contradicts_count = 0
+        qualifies_count = 0
+        outdated_count = 0
+
         updated_evidence: List[EvidenceItem] = []
 
-        for item in evidence_list:
-            rel, score = self.score_evidence_relationship(claim.claim_text, item.snippet)
-            item.relationship = rel
-            item.relevance_score = score
-            updated_evidence.append(item)
+        for ev in claim.evidence:
+            rel, conf = self.classify_stance(claim.claim_text, ev.snippet)
+            ev.relationship = rel
+            updated_evidence.append(ev)
 
-            if rel == "SUPPORTS":
-                support_count += 1
-            elif rel == "CONTRADICTS":
-                contradict_count += 1
-            else:
-                neutral_count += 1
+            if rel == EvidenceRelationship.SUPPORTS:
+                supports_count += 1
+            elif rel == EvidenceRelationship.CONTRADICTS:
+                contradicts_count += 1
+            elif rel in [EvidenceRelationship.QUALIFIES, EvidenceRelationship.PARTIALLY_SUPPORTS]:
+                qualifies_count += 1
+            elif rel == EvidenceRelationship.OUTDATES:
+                outdated_count += 1
 
         claim.evidence = updated_evidence
 
-        # Determine aggregate claim status
-        if contradict_count >= 1 and support_count == 0:
+        # Determine composite status
+        if contradicts_count >= 1 and supports_count == 0:
             claim.status = VerificationStatus.CONTRADICTED
-            claim.confidence_score = 88.0
-            claim.explanation = f"Contradicted by {contradict_count} reporting source(s)."
-        elif contradict_count >= 1 and support_count >= 1:
+            claim.confidence_score = 0.90
+            claim.explanation = f"Contradicted by {contradicts_count} indexed fact-checking or primary record(s)."
+        elif contradicts_count >= 1 and supports_count >= 1:
             claim.status = VerificationStatus.MIXED
-            claim.confidence_score = 75.0
-            claim.explanation = f"Disputed claim with conflicting evidence ({support_count} supporting vs {contradict_count} contradicting)."
-        elif support_count >= 2:
+            claim.confidence_score = 0.75
+            claim.explanation = f"Conflicting evidence: {supports_count} source(s) support while {contradicts_count} source(s) dispute or contradict."
+        elif outdated_count >= 1:
+            claim.status = VerificationStatus.OUTDATED
+            claim.confidence_score = 0.85
+            claim.explanation = "Assertion reflects superseded or outdated information."
+        elif supports_count >= 2:
             claim.status = VerificationStatus.SUPPORTED
-            claim.confidence_score = 92.0
-            claim.explanation = f"Corroborated by {support_count} independent external sources."
-        elif support_count == 1:
+            claim.confidence_score = 0.92
+            claim.explanation = f"Corroborated by {supports_count} independent external reporting sources."
+        elif supports_count == 1:
             claim.status = VerificationStatus.LIKELY_SUPPORTED
-            claim.confidence_score = 72.0
-            claim.explanation = "Supported by available reporting, but requires further secondary confirmation."
+            claim.confidence_score = 0.78
+            claim.explanation = "Supported by 1 reputable source. Additional corroboration recommended."
+        elif qualifies_count >= 1:
+            claim.status = VerificationStatus.MISCONTEXTUALIZED
+            claim.confidence_score = 0.70
+            claim.explanation = "Partially supported, but requires critical qualifiers or contextual framing."
         else:
-            claim.status = VerificationStatus.UNSUPPORTED
-            claim.confidence_score = 45.0
-            claim.explanation = "Mentioned in reporting but lacking authoritative validation."
+            claim.status = VerificationStatus.UNVERIFIABLE
+            claim.confidence_score = 0.50
+            claim.explanation = "Evidence is neutral or insufficient to confirm factual accuracy."
 
         return claim

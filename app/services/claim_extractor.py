@@ -1,117 +1,172 @@
 """
-Atomic Claim Extraction Service for TruthLens.
-Decomposes complex paragraphs into atomic, testable, and verifiable factual propositions.
+VERIDIAN Semantic Claim Decomposition Engine.
+Decomposes unstructured multi-sentence articles and assertions into isolated atomic factual claims
+with explicit subject, predicate, object, temporal scope, and attribution boundaries.
 """
 
 import re
-import uuid
-from typing import List
+from typing import List, Tuple, Optional
 from app.models.entities import AtomicClaim, VerificationStatus
 
-# Filler & non-factual rhetorical sentence patterns to ignore
-NON_FACTUAL_PATTERNS = [
-    r'^(click here|share this|subscribe|read more|like and subscribe|follow us)',
-    r'^(you won\'t believe|what happens next|doctors hate him)',
-    r'^(in conclusion|thank you for reading|stay tuned)',
-    r'^(warning|alert|breaking|shocking)[:!]*$'
-]
-
-TEMPORAL_MARKERS = [
-    "yesterday", "today", "tomorrow", "last week", "last month", "last year",
-    "in 2026", "in 2025", "in 2024", "in 2023", "recently", "this morning", "on monday",
-    "on tuesday", "on wednesday", "on thursday", "on friday", "on saturday", "on sunday"
-]
-
 class ClaimExtractor:
-    """Extracts verifiable atomic claims from unstructured news text."""
+    def __init__(self):
+        # Attribution prefix patterns (e.g. "Scientists reported that...", "According to WHO, ...")
+        self.attribution_patterns = [
+            re.compile(r"^(?:according\s+to\s+([^,]+),\s*)", re.IGNORECASE),
+            re.compile(r"^([^,]+?)\s+(?:announced|stated|reported|confirmed|declared|published|revealed|warned|claimed)\s+that\s+", re.IGNORECASE),
+            re.compile(r"^documents\s+released\s+by\s+([^,]+?)\s+show\s+that\s+", re.IGNORECASE),
+        ]
 
-    def __init__(self, min_claim_words: int = 5, max_claims: int = 8):
-        self.min_claim_words = min_claim_words
-        self.max_claims = max_claims
+        # Temporal indicators
+        self.temporal_pattern = re.compile(
+            r"\b(?:in\s+(?:19\d\d|20\d\d)|on\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|"
+            r"(?:this\s+year|last\s+quarter|recently|in\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)))\b",
+            re.IGNORECASE
+        )
 
-    def _extract_temporal_scope(self, sentence: str) -> str:
-        lower = sentence.lower()
-        for marker in TEMPORAL_MARKERS:
-            if marker in lower:
-                return marker
-        # Year regex pattern
-        year_match = re.search(r'\b(19\d\d|20\d\d)\b', sentence)
-        if year_match:
-            return year_match.group(1)
-        return "Unspecified / Recent"
+        # Non-factual / sensational clickbait phrases to discard
+        self.noise_keywords = [
+            "click here", "doctors hate", "share this", "you won't believe",
+            "must read", "secret revealed", "retweet", "watch this video",
+            "shocking!", "unbelievable!"
+        ]
 
-    def _extract_subject_and_predicate(self, sentence: str) -> tuple[str, str, str]:
-        """Heuristic shallow subject-verb-object decomposition."""
-        words = sentence.split()
-        if len(words) < 3:
-            return "General", "States", sentence
-            
-        # Common entity starter heuristics
-        subject = " ".join(words[:2])
-        predicate = " ".join(words[2:4]) if len(words) >= 4 else words[2]
-        obj = " ".join(words[4:]) if len(words) > 4 else ""
-        return subject, predicate, obj
+        # Common auxiliary / modal verbs
+        self.verb_markers = [
+            "has confirmed", "have confirmed", "confirmed",
+            "has announced", "have announced", "announced",
+            "has discovered", "have discovered", "discovered",
+            "has published", "have published", "published",
+            "increased", "decreased", "surpassed", "dropped", "rose", "improved",
+            "is developing", "are developing", "developed",
+            "approved", "banned", "authorized", "rejected",
+            "is causing", "causes", "caused",
+            "shows", "demonstrates", "exceeded", "generated", "invested",
+            "achieves", "achieved",
+            "was", "were", "is", "are"
+        ]
 
-    def extract_claims(self, text: str) -> List[AtomicClaim]:
+    def extract_atomic_claims(self, text: str) -> List[AtomicClaim]:
         """
-        Splits text into candidate sentences and filters for verifiable propositions.
+        Decomposes input text into discrete, testable atomic proposition claims.
         """
         if not text or not text.strip():
             return []
 
-        # Sentence segmentation
-        raw_sentences = [
-            s.strip()
-            for s in re.split(r'(?<=[.!?])\s+', text)
-            if len(s.strip()) > 0
-        ]
+        cleaned = text.strip()
+        sentence_candidates = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'‘“])", cleaned)
+        if len(sentence_candidates) == 1:
+            sentence_candidates = [s.strip() for s in re.split(r"[\n;]+", cleaned) if s.strip()]
 
         claims: List[AtomicClaim] = []
-        
-        for sentence in raw_sentences:
-            words = sentence.split()
-            if len(words) < self.min_claim_words:
+        claim_idx = 1
+
+        for sentence in sentence_candidates:
+            s_clean = sentence.strip()
+            if len(s_clean) < 15:
                 continue
 
-            # Check if sentence is merely a generic rhetorical callout
-            lower_s = sentence.lower()
-            if any(re.search(pat, lower_s) for pat in NON_FACTUAL_PATTERNS):
+            # Skip noise / clickbait commands
+            s_lower = s_clean.lower()
+            if any(k in s_lower for k in self.noise_keywords):
                 continue
 
-            subj, pred, obj = self._extract_subject_and_predicate(sentence)
-            time_scope = self._extract_temporal_scope(sentence)
+            parsed_claim = self._parse_semantic_components(s_clean, claim_idx)
+            if parsed_claim:
+                claims.append(parsed_claim)
+                claim_idx += 1
 
-            claim = AtomicClaim(
-                id=f"claim_{uuid.uuid4().hex[:8]}",
-                claim_text=sentence,
-                subject=subj,
-                predicate=pred,
-                object_or_value=obj,
-                time_scope=time_scope,
-                status=VerificationStatus.UNVERIFIABLE,
-                confidence_score=0.0,
-                evidence=[],
-                explanation="Pending evidence retrieval and cross-source verification."
-            )
-            claims.append(claim)
-
-            if len(claims) >= self.max_claims:
-                break
-
-        # Fallback: if entire text is a single punchy statement that didn't split
-        if not claims and len(text.split()) >= 3:
+        # Fallback if no structured sentence produced
+        if not claims and cleaned:
             claims.append(
                 AtomicClaim(
-                    id=f"claim_{uuid.uuid4().hex[:8]}",
-                    claim_text=text.strip(),
-                    subject="Submitted Claim",
-                    predicate="Asserts",
-                    object_or_value=text.strip(),
-                    time_scope=self._extract_temporal_scope(text),
+                    id="claim_1",
+                    claim_text=cleaned[:200],
+                    subject="Input proposition",
+                    predicate="asserts",
+                    object_or_value=cleaned[:200],
+                    time_scope="Current",
                     status=VerificationStatus.UNVERIFIABLE,
-                    confidence_score=0.0,
-                    evidence=[]
+                    confidence_score=0.5,
+                    explanation="Raw input proposition identified for external fact verification.",
+                    what_could_change_this=["Access to verified primary documentation."]
                 )
             )
 
         return claims
+
+    def _parse_semantic_components(self, sentence: str, index: int) -> Optional[AtomicClaim]:
+        """
+        Extracts subject, predicate, object, attribution, and time scope from a sentence.
+        """
+        working_text = sentence.strip().rstrip(".!?")
+        attributed_to = None
+
+        # Check for attribution prefix
+        for pattern in self.attribution_patterns:
+            match = pattern.search(working_text)
+            if match:
+                attributed_to = match.group(1) if match.groups() else "Reported Source"
+                working_text = working_text[match.end():].strip()
+                break
+
+        # Extract temporal scope
+        time_scope = "Recent"
+        time_match = self.temporal_pattern.search(working_text)
+        if time_match:
+            time_scope = time_match.group(0).strip()
+
+        # Semantic Subject-Verb-Object splitting using verb markers
+        subject = ""
+        predicate = ""
+        object_val = ""
+
+        # Find best matching verb anchor
+        for marker in sorted(self.verb_markers, key=len, reverse=True):
+            pattern = re.compile(rf"\b{re.escape(marker)}\b", re.IGNORECASE)
+            match = pattern.search(working_text)
+            if match:
+                marker_pos = match.start()
+                predicate = match.group(0)
+                subject = working_text[:marker_pos].strip()
+                object_val = working_text[match.end():].strip()
+                break
+
+        # Fallback if no specific verb marker matched
+        if not subject or not object_val:
+            tokens = working_text.split()
+            if len(tokens) >= 3:
+                split_idx = min(3, max(1, len(tokens) // 3))
+                subject = " ".join(tokens[:split_idx])
+                predicate = " ".join(tokens[split_idx:split_idx+2])
+                object_val = " ".join(tokens[split_idx+2:])
+            else:
+                subject = working_text
+                predicate = "states"
+                object_val = working_text
+
+        # Clean punctuation from subject/predicate
+        subject = subject.strip(" ,;:-")
+        predicate = predicate.strip(" ,;:-")
+        object_val = object_val.strip(" ,;:-")
+
+        if not subject:
+            subject = attributed_to or "Assertion"
+
+        full_text = sentence.strip()
+
+        return AtomicClaim(
+            id=f"claim_{index}",
+            claim_text=full_text,
+            subject=subject,
+            predicate=predicate,
+            object_or_value=object_val if object_val else None,
+            time_scope=time_scope,
+            status=VerificationStatus.UNRESOLVED,
+            confidence_score=0.5,
+            explanation=f"Isolated factual proposition concerning '{subject}' ({predicate}). Requires external source corroboration.",
+            what_could_change_this=[
+                f"Release of primary records from {subject} or official oversight entities.",
+                "Direct replication or confirmation by independent wire agencies."
+            ]
+        )

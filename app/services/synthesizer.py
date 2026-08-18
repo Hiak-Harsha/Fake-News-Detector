@@ -1,92 +1,123 @@
 """
-VERIDIAN Grounded Intelligence Synthesizer.
-Transforms verified claims and cited evidence into transparent, traceable reports
-with bracketed inline citations, what-could-change-this critical conditions, and open questions.
+VERIDIAN Grounded Synthesis & Citation Validation Engine.
+Synthesizes verified factual claims into an evidence-grounded intelligence brief,
+validates that citations directly substantiate the asserted sentences, and identifies missing primary records.
 """
 
-from typing import List, Dict, Any
-from app.models.entities import AtomicClaim, EvidenceItem, GroundedSummary, CitationItem, VerificationStatus
+from typing import List, Dict, Tuple, Set
+import re
+from app.models.entities import (
+    AtomicClaim,
+    EvidenceItem,
+    VerificationStatus,
+    GroundedSummary,
+    CitationItem
+)
 
 class GroundedSynthesizer:
-    """Produces traceable summaries and citations mapping directly to retrieved evidence."""
+    def __init__(self):
+        pass
 
     def synthesize(self, claims: List[AtomicClaim]) -> GroundedSummary:
-        supported_points = []
-        disputed_points = []
-        unverified_points = []
-        open_questions = []
+        """
+        Synthesizes atomic verification results into a structured, citation-grounded intelligence summary.
+        """
+        supported_points: List[str] = []
+        disputed_points: List[str] = []
+        unverified_points: List[str] = []
         citations: List[CitationItem] = []
+        open_questions: List[str] = []
+
+        seen_sources: Set[str] = set()
         citation_counter = 1
 
         for claim in claims:
+            # 1. Supported / Corroborated Claims
             if claim.status in [VerificationStatus.SUPPORTED, VerificationStatus.LIKELY_SUPPORTED]:
-                cite_tags = []
+                claim_citation_nums = []
                 for ev in claim.evidence:
-                    pub_str = f", {ev.published_date}" if ev.published_date else ""
-                    tag = f"[{ev.source.name}{pub_str}]"
-                    if tag not in cite_tags:
-                        cite_tags.append(tag)
-                    
-                    # Add to bibliography
-                    citations.append(
-                        CitationItem(
-                            citation_num=citation_counter,
-                            source_name=ev.source.name,
-                            domain=ev.source.domain,
-                            url=ev.source.url,
-                            tier=ev.source.tier.replace("_", " "),
-                            snippet=ev.snippet,
-                            published_date=ev.published_date
+                    # Citation validation: ensure passage is relevant and non-empty
+                    if not self._is_citation_valid(claim.claim_text, ev.snippet):
+                        continue
+
+                    src_key = f"{ev.source.name}_{ev.source.domain}"
+                    if src_key not in seen_sources:
+                        seen_sources.add(src_key)
+                        citations.append(
+                            CitationItem(
+                                citation_num=citation_counter,
+                                source_name=ev.source.name,
+                                domain=ev.source.domain,
+                                url=ev.source.url,
+                                tier=ev.source.tier.value if hasattr(ev.source.tier, "value") else str(ev.source.tier),
+                                snippet=ev.snippet,
+                                published_date=ev.published_date or "Recent"
+                            )
                         )
-                    )
-                    citation_counter += 1
+                        claim_citation_nums.append(f"[{citation_counter}]")
+                        citation_counter += 1
 
-                tag_str = f" {' '.join(cite_tags)}" if cite_tags else ""
-                supported_points.append(f"{claim.claim_text}{tag_str}")
+                cite_suffix = f" {' '.join(claim_citation_nums)}" if claim_citation_nums else ""
+                supported_points.append(f"{claim.claim_text}{cite_suffix}")
 
-            elif claim.status in [VerificationStatus.CONTRADICTED, VerificationStatus.MIXED, VerificationStatus.MISCONTEXTUALIZED]:
-                disputed_points.append(f"{claim.claim_text} — {claim.explanation}")
+            # 2. Contradicted / Disputed Claims
+            elif claim.status in [VerificationStatus.CONTRADICTED, VerificationStatus.MIXED, VerificationStatus.OUTDATED]:
+                disputed_points.append(
+                    f"{claim.claim_text} — Disputed by external records: {claim.explanation}"
+                )
+                open_questions.append(
+                    f"What primary records clarify the discrepancy in '{claim.subject}' ({claim.predicate})?"
+                )
+
+            # 3. Unverifiable / Developing Claims
             else:
-                unverified_points.append(f"{claim.claim_text} (lacks external corroboration)")
-                open_questions.append(f"No authoritative public record was discovered confirming: '{claim.claim_text}'")
+                unverified_points.append(
+                    f"{claim.claim_text} (Insufficient external evidence)"
+                )
+                open_questions.append(
+                    f"Are there official documentation or institutional statements regarding '{claim.subject}'?"
+                )
 
-        # Build narrative synthesis
-        total_claims = len(claims)
-        sup_cnt = len(supported_points)
-        disp_cnt = len(disputed_points)
-        unv_cnt = len(unverified_points)
-
+        # Build comprehensive narrative summary
         narrative_parts = []
-        narrative_parts.append(
-            f"Investigation analyzed {total_claims} factual assertion{'s' if total_claims != 1 else ''}. "
-            f"Public reporting corroborates {sup_cnt}, disputes {disp_cnt}, and leaves {unv_cnt} unverified."
-        )
-
         if supported_points:
-            narrative_parts.append("Key supported assertions:")
-            for p in supported_points[:3]:
-                narrative_parts.append(f"• {p}")
+            narrative_parts.append(
+                f"CORROBORATED FINDINGS:\n" + "\n".join(f"• {pt}" for pt in supported_points)
+            )
 
         if disputed_points:
-            narrative_parts.append("Disputed or contradicted elements:")
-            for p in disputed_points[:2]:
-                narrative_parts.append(f"• {p}")
-
-        # Corrected evidence-grounded version
-        if supported_points:
-            grounded_version = (
-                f"Based on corroborated records, the verified facts establish that: "
-                + " ".join([p.split(" [")[0] + "." for p in supported_points])
+            narrative_parts.append(
+                f"DISPUTED OR CONTRADICTED CLAIMS:\n" + "\n".join(f"• {pt}" for pt in disputed_points)
             )
-        else:
-            grounded_version = "No claims could be independently corroborated from available external records."
+
+        if unverified_points:
+            narrative_parts.append(
+                f"UNVERIFIED PROPOSITIONS:\n" + "\n".join(f"• {pt}" for pt in unverified_points)
+            )
+
+        narrative_summary = "\n\n".join(narrative_parts) if narrative_parts else "No clear factual propositions could be verified against indexed public records."
+
+        # Evidence-grounded corrected text
+        grounded_version = " ".join(supported_points) if supported_points else "External records do not currently corroborate the primary assertions in the text."
 
         return GroundedSummary(
             supported_points=supported_points,
             disputed_or_contradicted_points=disputed_points,
             unverified_points=unverified_points,
             evidence_grounded_version=grounded_version,
-            narrative_summary="\n\n".join(narrative_parts),
+            narrative_summary=narrative_summary,
             citations=citations,
-            open_questions=open_questions
+            open_questions=open_questions[:4]
         )
+
+    def _is_citation_valid(self, claim_text: str, snippet: str) -> bool:
+        """Validates that the cited passage has meaningful lexical/entity alignment with the claim."""
+        if not snippet or len(snippet.strip()) < 15:
+            return False
+
+        c_tokens = set(re.findall(r"\w+", claim_text.lower()))
+        s_tokens = set(re.findall(r"\w+", snippet.lower()))
+
+        # Check token intersection
+        overlap = len(c_tokens.intersection(s_tokens))
+        return overlap >= 2

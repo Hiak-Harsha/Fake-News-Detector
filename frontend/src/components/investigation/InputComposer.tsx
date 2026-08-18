@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef } from "react";
+import { uploadDocumentFile } from "@/lib/api";
 
 interface InputComposerProps {
   onSubmit: (
@@ -8,6 +9,7 @@ interface InputComposerProps {
     mode: "AUTO" | "ARTICLE" | "CLAIM" | "URL",
     depth: "QUICK" | "DEEP" | "FORENSIC"
   ) => void;
+  onUploadFile?: (file: File, depth: "QUICK" | "DEEP" | "FORENSIC") => void;
   isLoading: boolean;
 }
 
@@ -28,23 +30,24 @@ const PRESETS = [
     text: "The Ministry of Finance published the quarterly GDP report showing a 7.2% annual growth rate."
   },
   {
-    label: "🌐 Web Article URL",
+    label: "🌐 Nature Web Article",
     mode: "URL" as const,
     text: "https://www.nature.com"
   }
 ];
 
-export default function InputComposer({ onSubmit, isLoading }: InputComposerProps) {
+export default function InputComposer({ onSubmit, onUploadFile, isLoading }: InputComposerProps) {
   const [inputText, setInputText] = useState("");
   const [depth, setDepth] = useState<"QUICK" | "DEEP" | "FORENSIC">("DEEP");
   const [isDragging, setIsDragging] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Auto-infer input type
   const getInferredType = (text: string): "URL" | "CLAIM" | "ARTICLE" => {
     const trimmed = text.trim();
     if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return "URL";
-    if (trimmed.split(/\s+/).length <= 20 && !trimmed.includes("\n")) return "CLAIM";
+    if (trimmed.split(/\s+/).length <= 25 && !trimmed.includes("\n")) return "CLAIM";
     return "ARTICLE";
   };
 
@@ -52,11 +55,17 @@ export default function InputComposer({ onSubmit, isLoading }: InputComposerProp
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim() || isLoading) return;
-    onSubmit(inputText.trim(), "AUTO", depth);
+    if (isLoading) return;
+
+    if (selectedFile && onUploadFile) {
+      onUploadFile(selectedFile, depth);
+    } else if (inputText.trim()) {
+      onSubmit(inputText.trim(), "AUTO", depth);
+    }
   };
 
-  const handleFileUpload = (file: File) => {
+  const handleFileSelection = (file: File) => {
+    setSelectedFile(file);
     if (file.type.startsWith("text/") || file.name.endsWith(".txt") || file.name.endsWith(".md")) {
       const reader = new FileReader();
       reader.onload = (e) => {
@@ -65,8 +74,7 @@ export default function InputComposer({ onSubmit, isLoading }: InputComposerProp
       };
       reader.readAsText(file);
     } else {
-      // For binary/PDF documents, insert file placeholder and metadata
-      setInputText(`[Document File Upload: ${file.name} (${Math.round(file.size / 1024)} KB)]\nExtracting document claims for evidence verification...`);
+      setInputText(`[Attached Document File: ${file.name} (${Math.round(file.size / 1024)} KB)]`);
     }
   };
 
@@ -74,7 +82,7 @@ export default function InputComposer({ onSubmit, isLoading }: InputComposerProp
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFileUpload(e.dataTransfer.files[0]);
+      handleFileSelection(e.dataTransfer.files[0]);
     }
   };
 
@@ -86,7 +94,7 @@ export default function InputComposer({ onSubmit, isLoading }: InputComposerProp
           What do you want to investigate?
         </h2>
         <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1">
-          Paste a claim, article, URL, or drop a document. Veridian decomposes claims, traces sources, and compares evidence.
+          Paste a claim, article, URL, or drop a document (.pdf, .txt, .md). Veridian decomposes claims, traces sources, and compares evidence.
         </p>
       </div>
 
@@ -99,8 +107,11 @@ export default function InputComposer({ onSubmit, isLoading }: InputComposerProp
           <button
             key={idx}
             type="button"
-            onClick={() => setInputText(preset.text)}
-            className="text-xs px-2.5 py-1 rounded bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--border)] border border-[var(--border-muted)] transition-colors"
+            onClick={() => {
+              setSelectedFile(null);
+              setInputText(preset.text);
+            }}
+            className="text-xs px-2.5 py-1 rounded bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--border)] border border-[var(--border-muted)] transition-colors cursor-pointer"
           >
             {preset.label}
           </button>
@@ -125,8 +136,11 @@ export default function InputComposer({ onSubmit, isLoading }: InputComposerProp
           <textarea
             rows={5}
             value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            placeholder="Paste text, enter a public URL, or drag & drop a file (PDF, TXT, DOCX)..."
+            onChange={(e) => {
+              setSelectedFile(null);
+              setInputText(e.target.value);
+            }}
+            placeholder="Paste text, enter a public URL, or drop a document (.pdf, .txt, .md)..."
             className="w-full p-4 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none text-sm leading-relaxed resize-none"
             required
           />
@@ -135,7 +149,7 @@ export default function InputComposer({ onSubmit, isLoading }: InputComposerProp
           <div className="px-4 py-2 border-t border-[var(--border-muted)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
             <div className="flex items-center gap-3">
               <span className="font-mono">
-                Detected: <strong className="text-[var(--text-secondary)]">{inferredType}</strong>
+                Detected: <strong className="text-[var(--text-secondary)]">{selectedFile ? "DOCUMENT FILE" : inferredType}</strong>
               </span>
               <span>•</span>
               <button
@@ -143,19 +157,19 @@ export default function InputComposer({ onSubmit, isLoading }: InputComposerProp
                 onClick={() => fileInputRef.current?.click()}
                 className="text-[var(--accent-light)] hover:underline cursor-pointer flex items-center gap-1"
               >
-                📎 Attach File
+                📎 Attach Document (.pdf, .txt, .md)
               </button>
               <input
                 ref={fileInputRef}
                 type="file"
                 className="hidden"
-                accept=".txt,.md,.pdf,.docx,.png,.jpg"
+                accept=".txt,.md,.pdf"
                 onChange={(e) => {
-                  if (e.target.files?.[0]) handleFileUpload(e.target.files[0]);
+                  if (e.target.files?.[0]) handleFileSelection(e.target.files[0]);
                 }}
               />
             </div>
-            <span>{inputText.length} characters</span>
+            <span>{selectedFile ? `${selectedFile.name} (${Math.round(selectedFile.size / 1024)} KB)` : `${inputText.length} characters`}</span>
           </div>
         </div>
 
@@ -166,36 +180,36 @@ export default function InputComposer({ onSubmit, isLoading }: InputComposerProp
             <button
               type="button"
               onClick={() => setDepth("QUICK")}
-              className={`px-3 py-1.5 rounded-md transition-all ${
+              className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
                 depth === "QUICK"
                   ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-xs font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
-              title="Fast evidence scan"
+              title="Fast evidence scan across candidate snippets"
             >
               Quick Check
             </button>
             <button
               type="button"
               onClick={() => setDepth("DEEP")}
-              className={`px-3 py-1.5 rounded-md transition-all ${
+              className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
                 depth === "DEEP"
                   ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-xs font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
-              title="Multi-source investigation with provenance and contradiction analysis"
+              title="Multi-source investigation with webpage scraping, provenance, and contradiction analysis"
             >
               Deep Investigation
             </button>
             <button
               type="button"
               onClick={() => setDepth("FORENSIC")}
-              className={`px-3 py-1.5 rounded-md transition-all ${
+              className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
                 depth === "FORENSIC"
                   ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-xs font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
-              title="Maximum analysis: source graph, propagation, duplicate detection, and counter-evidence audit"
+              title="Maximum analysis: deep web scraping, temporal chronology sorting, circular syndication graph, and counter-evidence audit"
             >
               Forensic
             </button>
@@ -204,9 +218,9 @@ export default function InputComposer({ onSubmit, isLoading }: InputComposerProp
           {/* Submit Button */}
           <button
             type="submit"
-            disabled={isLoading || !inputText.trim()}
+            disabled={isLoading || (!inputText.trim() && !selectedFile)}
             className={`px-6 py-2.5 rounded-lg text-sm font-medium transition-all flex items-center gap-2 ${
-              isLoading || !inputText.trim()
+              isLoading || (!inputText.trim() && !selectedFile)
                 ? "bg-[var(--surface-muted)] text-[var(--text-muted)] cursor-not-allowed border border-[var(--border)]"
                 : "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 active:scale-[0.99] shadow-xs cursor-pointer"
             }`}

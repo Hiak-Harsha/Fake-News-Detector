@@ -6,12 +6,18 @@ import { FullInvestigationReport, InvestigationProgressEvent } from "@/types/inv
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
+export interface InvestigationCreateResponse {
+  investigation_id: string;
+  status: string;
+  message: string;
+}
+
 export async function createInvestigation(
   inputText: string,
   inputType: "AUTO" | "ARTICLE" | "CLAIM" | "URL" = "AUTO",
   depthMode: "QUICK" | "DEEP" | "FORENSIC" = "DEEP",
   title?: string
-): Promise<FullInvestigationReport> {
+): Promise<InvestigationCreateResponse> {
   const response = await fetch(`${API_BASE_URL}/api/v1/investigations`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -31,10 +37,35 @@ export async function createInvestigation(
   return response.json();
 }
 
+export async function uploadDocumentFile(
+  file: File,
+  depthMode: "QUICK" | "DEEP" | "FORENSIC" = "DEEP"
+): Promise<InvestigationCreateResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("depth_mode", depthMode);
+
+  const response = await fetch(`${API_BASE_URL}/api/v1/investigations/upload`, {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ detail: "Document upload failed." }));
+    throw new Error(err.detail || `Upload error: ${response.status}`);
+  }
+
+  return response.json();
+}
+
 export async function getInvestigation(investigationId: string): Promise<FullInvestigationReport> {
   const response = await fetch(`${API_BASE_URL}/api/v1/investigations/${investigationId}`, {
     cache: "no-store",
   });
+
+  if (response.status === 202) {
+    throw new Error("PROCESSING");
+  }
 
   if (!response.ok) {
     throw new Error("Investigation record not found.");
@@ -43,7 +74,7 @@ export async function getInvestigation(investigationId: string): Promise<FullInv
   return response.json();
 }
 
-export async function listInvestigations(limit: number = 20): Promise<FullInvestigationReport[]> {
+export async function listInvestigations(limit: number = 30): Promise<FullInvestigationReport[]> {
   try {
     const response = await fetch(`${API_BASE_URL}/api/v1/investigations?limit=${limit}`, {
       cache: "no-store",
@@ -70,6 +101,7 @@ export async function challengeInvestigation(investigationId: string): Promise<F
 export function subscribeInvestigationEvents(
   investigationId: string,
   onEvent: (event: InvestigationProgressEvent) => void,
+  onComplete: () => void,
   onError?: (err: any) => void
 ): () => void {
   const eventSource = new EventSource(`${API_BASE_URL}/api/v1/investigations/${investigationId}/events`);
@@ -78,8 +110,9 @@ export function subscribeInvestigationEvents(
     try {
       const parsed: InvestigationProgressEvent = JSON.parse(e.data);
       onEvent(parsed);
-      if (parsed.event === "INVESTIGATION_COMPLETED") {
+      if (parsed.event === "INVESTIGATION_COMPLETED" || parsed.event === "INVESTIGATION_FAILED") {
         eventSource.close();
+        onComplete();
       }
     } catch (err) {
       if (onError) onError(err);

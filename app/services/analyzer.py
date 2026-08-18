@@ -123,3 +123,7 @@ class LinguisticAnalyzer:
     def analyze(self, text: str) -> List[LinguisticSignal]:
         signals, _ = analyze_linguistic_signals(text)
         return signals
+
+    def analyze_signals(self, text: str) -> List[LinguisticSignal]:
+        signals, _ = analyze_linguistic_signals(text)
+        return signals

@@ -1,24 +1,35 @@
 """
-VERIDIAN — AI Information Verification & Intelligence Engine.
+VERIDIAN AI Information Verification & Intelligence Workstation.
 FastAPI Application Entry Point.
 """
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.routes import router as api_v1_router
+from app.db.database import init_db
+
+# Initialize database tables
+init_db()
 
 app = FastAPI(
-    title="VERIDIAN Intelligence Engine",
-    description="Enterprise AI Information Verification & Intelligence Workstation API. Trace claims, discover sources, analyze provenance, and verify evidence.",
-    version="2.1.0"
+    title="VERIDIAN Information Verification & Intelligence Engine",
+    description="Enterprise research workstation for claim decomposition, multi-provider evidence retrieval, NLI reasoning, source provenance, and grounded synthesis.",
+    version="2.2.0",
+    docs_url="/docs",
+    redoc_url="/redoc"
 )
 
-# CORS configuration for modern frontend workstations
+# Production CORS configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "*"],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000"
+    ],
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -28,9 +39,10 @@ app.include_router(api_v1_router)
 def root():
     return {
         "service": "VERIDIAN Information Verification & Intelligence Engine",
+        "version": "2.2.0",
         "tagline": "Trace the claim. Find the evidence.",
-        "status": "online",
-        "docs_url": "/docs"
+        "docs": "/docs",
+        "api_v1": "/api/v1"
     }
 
 if __name__ == "__main__":
