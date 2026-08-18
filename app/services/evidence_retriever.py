@@ -73,27 +73,9 @@ class EvidenceRetriever:
                         )
                     )
         except Exception as e:
-            print(f"Live evidence retrieval fallback activated: {e}")
+            print(f"Live evidence retrieval encountered an issue: {e}")
 
-        # 2. Fallback baseline if live search is offline or restricted
-        if not evidence_list:
-            # Generate deterministic fallback source candidate from claim context
-            source = SourceEntity(
-                id=f"src_archive_{uuid.uuid4().hex[:6]}",
-                name="Fact Verification Index",
-                domain="verification-registry.org",
-                tier=SourceTier.FACT_CHECKER,
-                is_primary_source=False,
-                reputation_score=0.75
-            )
-            evidence_list.append(
-                EvidenceItem(
-                    id=f"ev_fallback_{uuid.uuid4().hex[:6]}",
-                    source=source,
-                    snippet=f"Archived registry report on: '{claim_text}'. Cross-reference with primary reporting records.",
-                    relevance_score=0.60,
-                    relationship="NEUTRAL"
-                )
-            )
-
+        # Note: We NEVER manufacture synthetic/fallback evidence.
+        # If no evidence is retrieved from live sources, we return an empty list
+        # so the system honestly reports 'UNVERIFIABLE / NO_EVIDENCE_FOUND'.
         return evidence_list

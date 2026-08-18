@@ -1,8 +1,8 @@
-# 🛡️ TruthLens — AI Information Verification & Intelligence Engine
+# 🛡️ TruthLens — AI Information Verification & Intelligence Workstation
 
-TruthLens is a comprehensive AI verification system designed to understand factual assertions, decompose complex articles into atomic claims, trace source origins and duplicate syndication, retrieve multi-provider evidence, perform semantic NLI comparison, and generate citation-grounded intelligence reports.
+TruthLens is an enterprise-grade AI information verification and intelligence workstation designed to understand factual assertions, decompose complex articles into atomic testable claims, trace source origins and duplicate wire syndication, retrieve multi-provider evidence from authoritative registries, perform semantic NLI comparison, and generate citation-grounded intelligence reports.
 
-> **Epistemic Principle**: TruthLens does not attempt to decide truth from surface text alone. It investigates claims by combining language understanding, source tracing, multi-source evidence retrieval, semantic comparison, and grounded synthesis to demonstrate what the available public evidence currently supports.
+> **Epistemic Principle**: TruthLens rejects binary "Fake" vs "Real" heuristics. It investigates claims by combining natural language understanding, source tracing, multi-source evidence retrieval, semantic comparison, and grounded synthesis to demonstrate what the available public evidence currently supports.
 
 ---
 
@@ -10,14 +10,14 @@ TruthLens is a comprehensive AI verification system designed to understand factu
 
 ```text
                                ┌────────────────────────┐
-                               │       User Input       │
-                               │ [Text | URL | Claim]   │
+                               │   Next.js Workstation  │
+                               │  [Article | Claim|URL] │
                                └───────────┬────────────┘
-                                           │
+                                           │ (HTTP REST / Async)
                                            ▼
                                ┌────────────────────────┐
-                               │  Input Ingestion &     │
-                               │  Metadata Resolution   │
+                               │  FastAPI Core Server   │
+                               │  & Ingestion Pipeline  │
                                └───────────┬────────────┘
                                            │
                         ┌──────────────────┴──────────────────┐
@@ -56,8 +56,8 @@ TruthLens is a comprehensive AI verification system designed to understand factu
                                            │
                                            ▼
                                ┌────────────────────────┐
-                               │  FastAPI REST Server   │
-                               │  & Interactive UI      │
+                               │  Interactive Research  │
+                               │   Workspace Dashboard  │
                                └────────────────────────┘
 ```
 
@@ -67,6 +67,14 @@ TruthLens is a comprehensive AI verification system designed to understand factu
 
 ```text
 Fake-News-Detector/
+├── frontend/                   # Production Next.js 16 + TypeScript + Tailwind Workstation
+│   ├── src/
+│   │   ├── app/                # App Router (page.tsx, layout.tsx, globals.css)
+│   │   ├── components/         # InvestigationInput, ClaimMatrix, GroundedReport, SourceIntelligence
+│   │   ├── lib/                # API client (lib/api.ts)
+│   │   └── types/              # Domain TypeScript types
+│   ├── package.json
+│   └── tsconfig.json
 ├── main.py                     # FastAPI application entry point
 ├── app/
 │   ├── api/
@@ -78,7 +86,7 @@ Fake-News-Detector/
 │   ├── services/
 │   │   ├── pipeline.py         # Master TruthLensPipeline orchestrator
 │   │   ├── claim_extractor.py  # Atomic proposition extraction
-│   │   ├── url_extractor.py    # Trafilatura & HTTP webpage parser
+│   │   ├── url_extractor.py    # Webpage parser with SSRF protection
 │   │   ├── evidence_retriever.py # Multi-provider evidence search
 │   │   ├── source_resolver.py  # Syndication detection & Source Independence Score
 │   │   ├── nli_reasoner.py     # Claim-evidence stance classification
@@ -87,67 +95,54 @@ Fake-News-Detector/
 │   │   └── analyzer.py         # Surface linguistic feature analyzer
 │   └── utils/
 │       └── validation.py       # Input boundaries and sanitization
-├── ml/                         # Machine learning pipeline
+├── ml/                         # Machine learning baseline
 │   ├── preprocessing.py        # Centralized text cleaning
 │   ├── train.py                # Logistic Regression with unigram+bigram TF-IDF
 │   └── evaluate.py             # Evaluation & diagnostics
 ├── models/                     # Pickled baseline models
+├── legacy/                     # Archived prototypes (legacy/app.py)
 ├── tests/                      # Full test suite (23 unit & integration tests)
-│   ├── test_api_routes.py
-│   ├── test_claim_extractor.py
-│   ├── test_entities.py
-│   ├── test_pipeline.py
-│   ├── test_predictor.py
-│   ├── test_preprocessing.py
-│   ├── test_source_resolver.py
-│   └── test_validation.py
-├── data/                       # Datasets
-├── app.py                      # Interactive Streamlit UI
-└── requirements.txt            # Pinned dependencies
+└── requirements.txt            # Pinned Python dependencies
 ```
 
 ---
 
 ## 🚀 Getting Started
 
-### 1. Installation
+### 1. Setup Backend (FastAPI)
 
 ```bash
 git clone https://github.com/Hiak-Harsha/Fake-News-Detector.git
 cd Fake-News-Detector
 
-# Create virtual environment
+# Create and activate Python virtual environment
 python -m venv venv
 .\venv\Scripts\activate
 
-# Install dependencies
+# Install backend dependencies
 pip install -r requirements.txt
-```
 
-### 2. Run Test Suite
-```bash
+# Run full backend test suite (23 passing tests)
 python -m pytest -v tests/
-```
-*(All 23 unit and integration tests passing)*
 
-### 3. Launch FastAPI Server
-```bash
+# Launch FastAPI backend server
 python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 ```
 - **API Documentation (Swagger UI)**: [http://localhost:8000/docs](http://localhost:8000/docs)
 - **ReDoc Documentation**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
 
-#### Sample REST Query:
-```bash
-curl -X POST "http://localhost:8000/api/v1/verify/claim" \
-     -H "Content-Type: application/json" \
-     -d '{"claim": "Scientists confirmed gravitational waves detected from black hole merger."}'
-```
+### 2. Setup & Launch Frontend (Next.js)
 
-### 4. Launch Streamlit Web UI
 ```bash
-streamlit run app.py
+cd frontend
+
+# Install Node dependencies
+npm install
+
+# Start Next.js development server
+npm run dev
 ```
+Open **[http://localhost:3000](http://localhost:3000)** in your browser to access the TruthLens Intelligence Workstation.
 
 ---
 

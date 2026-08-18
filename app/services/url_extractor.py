@@ -1,14 +1,54 @@
 """
 URL Ingestion and Web Article Extractor for TruthLens.
-Extracts title, clean body content, author, publication date, and domain metadata.
+Extracts title, clean body content, author, publication date, and domain metadata with SSRF protection.
 """
 
 from urllib.parse import urlparse
 from typing import Dict, Any, Optional
+import ipaddress
+import socket
 import re
 
+BLOCKED_IP_NETWORKS = [
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("169.254.0.0/16"),  # Link-local / Cloud metadata endpoint
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+]
+
 class URLExtractor:
-    """Extracts article content and metadata from public web URLs."""
+    """Extracts article content and metadata from public web URLs with SSRF safeguards."""
+
+    @staticmethod
+    def is_safe_url(url: str) -> bool:
+        """Validates that a URL uses HTTP/HTTPS and does not target private IP ranges (SSRF defense)."""
+        try:
+            parsed = urlparse(url)
+            if parsed.scheme not in ["http", "https"]:
+                return False
+            
+            hostname = parsed.hostname
+            if not hostname:
+                return False
+
+            if hostname.lower() in ["localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata.google.internal"]:
+                return False
+
+            # Resolve DNS to check against private subnets
+            ip_str = socket.gethostbyname(hostname)
+            ip_obj = ipaddress.ip_address(ip_str)
+
+            for net in BLOCKED_IP_NETWORKS:
+                if ip_obj in net:
+                    return False
+
+            return True
+        except Exception:
+            return False
 
     @staticmethod
     def extract_domain(url: str) -> str:
@@ -25,6 +65,9 @@ class URLExtractor:
         """
         Fetches webpage content and extracts structured article text and metadata.
         """
+        if not self.is_safe_url(url):
+            raise ValueError(f"Invalid or prohibited URL. Access to local/private network addresses is blocked for security.")
+
         domain = self.extract_domain(url)
         title = ""
         text = ""
@@ -58,11 +101,9 @@ class URLExtractor:
                 })
                 if resp.status_code == 200:
                     raw_html = resp.text
-                    # Simple title regex fallback
                     match = re.search(r'<title>(.*?)</title>', raw_html, re.IGNORECASE | re.DOTALL)
                     if match:
                         title = match.group(1).strip()
-                    # Strip tags for minimal body fallback
                     text = re.sub(r'<script.*?</script>', '', raw_html, flags=re.DOTALL | re.IGNORECASE)
                     text = re.sub(r'<style.*?</style>', '', text, flags=re.DOTALL | re.IGNORECASE)
                     text = re.sub(r'<.*?>', ' ', text)
