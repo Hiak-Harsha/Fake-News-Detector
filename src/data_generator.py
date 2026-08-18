@@ -79,8 +79,8 @@ def generate_synthetic_data(n_samples=5000):
     # Save
     os.makedirs("data", exist_ok=True)
     df.to_csv("data/synthetic_news.csv", index=False)
-    print(f"✅ Generated dataset shape: {df.shape}")
-    print(f"✅ Saved to: data/synthetic_news.csv")
+    print(f"[OK] Generated dataset shape: {df.shape}")
+    print(f"[OK] Saved to: data/synthetic_news.csv")
     print(df['label'].value_counts())
 
 if __name__ == "__main__":
