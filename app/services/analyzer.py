@@ -1,5 +1,5 @@
 """
-Linguistic and Stylistic Analyzer for TruthLens.
+Linguistic and Stylistic Analyzer for VERIDIAN.
 Extracts explainable stylistic cues, emotional intensity, and formatting metrics.
 """
 
@@ -19,12 +19,6 @@ SENSATIONAL_LEXICON = {
 def analyze_linguistic_signals(text: str) -> Tuple[List[LinguisticSignal], TextStatistics]:
     """
     Analyzes surface linguistic markers, style signals, and punctuation metrics.
-    
-    Args:
-        text (str): Raw input text.
-        
-    Returns:
-        Tuple[List[LinguisticSignal], TextStatistics]
     """
     signals: List[LinguisticSignal] = []
     
@@ -59,8 +53,6 @@ def analyze_linguistic_signals(text: str) -> Tuple[List[LinguisticSignal], TextS
     )
     
     # 2. Extract Signals
-    
-    # Signal A: Capitalization intensity
     if uppercase_ratio > 0.35 and total_alpha > 10:
         signals.append(LinguisticSignal(
             name="Excessive Capitalization",
@@ -76,7 +68,6 @@ def analyze_linguistic_signals(text: str) -> Tuple[List[LinguisticSignal], TextS
             detail=f"{stats.uppercase_ratio}% uppercase letters."
         ))
         
-    # Signal B: Emotional punctuation
     if exclamations >= 3 or re.search(r'[!?]{2,}', text):
         signals.append(LinguisticSignal(
             name="Aggressive Punctuation",
@@ -92,7 +83,6 @@ def analyze_linguistic_signals(text: str) -> Tuple[List[LinguisticSignal], TextS
             detail=f"{exclamations} '!' and {questions} '?' found."
         ))
         
-    # Signal C: Sensational Lexicon Matching
     lower_text = text.lower()
     found_sensational = [term for term in SENSATIONAL_LEXICON if term in lower_text]
     
@@ -111,12 +101,11 @@ def analyze_linguistic_signals(text: str) -> Tuple[List[LinguisticSignal], TextS
             detail=f"Detected terms: {', '.join(found_sensational)}"
         ))
         
-    # Signal D: Sentence Complexity
     if avg_sentence_len > 45:
         signals.append(LinguisticSignal(
             name="High Sentence Density",
             severity="Low",
-            description="Very long sentences may indicate complex technical journalism or rambling commentary.",
+            description="Very long sentences may indicate complex technical journalism or commentary.",
             detail=f"Average {stats.avg_sentence_len} words per sentence."
         ))
     elif avg_sentence_len < 6 and word_count >= 15:
@@ -128,3 +117,9 @@ def analyze_linguistic_signals(text: str) -> Tuple[List[LinguisticSignal], TextS
         ))
         
     return signals, stats
+
+class LinguisticAnalyzer:
+    """Wrapper class providing object-oriented analyzer interface."""
+    def analyze(self, text: str) -> List[LinguisticSignal]:
+        signals, _ = analyze_linguistic_signals(text)
+        return signals

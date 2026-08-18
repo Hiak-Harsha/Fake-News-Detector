@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "TruthLens | AI Information Verification & Intelligence",
-  description: "Enterprise AI verification workstation: trace claims, investigate sources, compare evidence, and understand what available reporting actually supports.",
+  title: "VERIDIAN — AI Information Verification & Intelligence",
+  description: "Evidence, traced. Information, understood. Enterprise research workstation for claim decomposition, source provenance, evidence retrieval, and grounded synthesis.",
 };
 
 export default function RootLayout({
@@ -12,8 +12,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
-      <body className="antialiased bg-zinc-950 text-zinc-100 min-h-screen">
+    <html lang="en">
+      <body className="antialiased min-h-screen">
         {children}
       </body>
     </html>

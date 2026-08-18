@@ -1,16 +1,15 @@
 """
-Unit tests for domain entities and serialization.
+Unit tests for VERIDIAN domain models and entities graph.
 """
 
-import pytest
 from app.models.entities import (
-    VerificationStatus,
-    SourceTier,
     SourceEntity,
+    SourceTier,
     EvidenceItem,
     AtomicClaim,
-    GroundedSummary,
-    FullVerificationReport
+    VerificationStatus,
+    EvidenceRelationship,
+    FullInvestigationReport,
 )
 
 def test_source_entity_creation():
@@ -19,21 +18,22 @@ def test_source_entity_creation():
         name="Reuters",
         domain="reuters.com",
         url="https://reuters.com/news/123",
-        tier=SourceTier.MAINSTREAM_WIRE,
-        is_primary_source=False
+        tier=SourceTier.WIRE_SERVICE,
+        is_primary_source=False,
+        relationship_confidence=0.9
     )
     assert source.name == "Reuters"
-    assert source.tier == SourceTier.MAINSTREAM_WIRE
-    assert source.reputation_score == 0.5
+    assert source.tier == SourceTier.WIRE_SERVICE
+    assert source.relationship_confidence == 0.9
 
 def test_atomic_claim_and_evidence():
-    source = SourceEntity(id="src_who", name="WHO", domain="who.int", tier=SourceTier.PRIMARY)
+    source = SourceEntity(id="src_who", name="WHO", domain="who.int", tier=SourceTier.GOVERNMENT)
     evidence = EvidenceItem(
         id="ev_1",
         source=source,
         snippet="Clinical trials documented a 14% improvement in outcomes.",
         relevance_score=0.92,
-        relationship="SUPPORTS"
+        relationship=EvidenceRelationship.SUPPORTS
     )
     claim = AtomicClaim(
         id="c_1",
@@ -41,9 +41,10 @@ def test_atomic_claim_and_evidence():
         subject="Treatment",
         predicate="improved",
         status=VerificationStatus.SUPPORTED,
-        confidence_score=92.0,
+        confidence_score=0.92,
         evidence=[evidence]
     )
+    assert claim.subject == "Treatment"
     assert claim.status == VerificationStatus.SUPPORTED
     assert len(claim.evidence) == 1
-    assert claim.evidence[0].relationship == "SUPPORTS"
+    assert claim.evidence[0].source.domain == "who.int"

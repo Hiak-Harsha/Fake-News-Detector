@@ -1,5 +1,5 @@
 """
-Multi-Provider Evidence Retrieval Service for TruthLens.
+Multi-Provider Evidence Retrieval Service for VERIDIAN.
 Queries news aggregators, fact-checking registries, and web providers for claim verification.
 """
 
@@ -7,7 +7,7 @@ import uuid
 from typing import List, Tuple
 from urllib.parse import urlparse
 
-from app.models.entities import EvidenceItem, SourceEntity, SourceTier
+from app.models.entities import EvidenceItem, SourceEntity, SourceTier, EvidenceRelationship
 from app.services.source_resolver import SourceResolver
 
 class EvidenceRetriever:
@@ -28,7 +28,7 @@ class EvidenceRetriever:
 
         name = domain.split(".")[0].capitalize() if domain else "Unknown Source"
         tier = self.source_resolver.classify_domain(domain)
-        is_primary = (tier == SourceTier.PRIMARY)
+        is_primary = (tier in [SourceTier.GOVERNMENT, SourceTier.SCIENTIFIC_PAPER, SourceTier.PRIMARY_DOCUMENT])
 
         return SourceEntity(
             id=f"src_{uuid.uuid4().hex[:8]}",
@@ -36,23 +36,21 @@ class EvidenceRetriever:
             domain=domain,
             url=url,
             tier=tier,
-            is_primary_source=is_primary,
-            reputation_score=0.9 if is_primary else (0.8 if tier == SourceTier.MAINSTREAM_WIRE else 0.5)
+            is_primary_source=is_primary
         )
 
-    def retrieve_evidence_for_claim(self, claim_text: str) -> List[EvidenceItem]:
+    def retrieve_evidence(self, claim_text: str, max_results: int = 4) -> List[EvidenceItem]:
         """
         Searches web and fact-check tools for candidate evidence passages.
         """
         evidence_list: List[EvidenceItem] = []
 
-        # 1. Live DuckDuckGo Search Provider
+        # Live DuckDuckGo Search Provider
         try:
             from duckduckgo_search import DDGS
             with DDGS() as ddgs:
-                # Query with fact check & news context
                 query = f"{claim_text} fact check news"
-                results = list(ddgs.text(query, max_results=self.max_results))
+                results = list(ddgs.text(query, max_results=max_results))
                 
                 for r in results:
                     url = r.get("href", "")
@@ -69,13 +67,17 @@ class EvidenceRetriever:
                             source=source,
                             snippet=f"{title}: {body}",
                             relevance_score=0.85,
-                            relationship="NEUTRAL"  # Scored by NLI Reasoner
+                            relationship=EvidenceRelationship.NEUTRAL,
+                            query_used=query
                         )
                     )
         except Exception as e:
             print(f"Live evidence retrieval encountered an issue: {e}")
 
-        # Note: We NEVER manufacture synthetic/fallback evidence.
         # If no evidence is retrieved from live sources, we return an empty list
         # so the system honestly reports 'UNVERIFIABLE / NO_EVIDENCE_FOUND'.
         return evidence_list
+
+    def retrieve_evidence_for_claim(self, claim_text: str) -> List[EvidenceItem]:
+        """Alias for retrieve_evidence."""
+        return self.retrieve_evidence(claim_text, max_results=self.max_results)

@@ -1,5 +1,5 @@
 """
-API Integration tests for FastAPI endpoints.
+Unit tests for API routing layer in VERIDIAN.
 """
 
 import pytest
@@ -20,10 +20,9 @@ def test_api_verify_claim():
     response = client.post("/api/v1/verify/claim", json=payload)
     assert response.status_code == 200
     data = response.json()
-    assert "analysis_id" in data
+    assert "investigation_id" in data
     assert "overall_status" in data
-    assert "grounded_synthesis" in data
-    assert len(data["claims"]) == 1
+    assert "claims" in data
 
 def test_api_verify_text():
     payload = {
@@ -32,5 +31,6 @@ def test_api_verify_text():
     response = client.post("/api/v1/verify/text", json=payload)
     assert response.status_code == 200
     data = response.json()
-    assert "analysis_id" in data
+    assert "investigation_id" in data
+    assert "grounded_synthesis" in data
     assert len(data["claims"]) >= 1

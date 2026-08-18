@@ -1,49 +1,38 @@
 """
-TruthLens AI Information Verification & Intelligence Engine - Application Server.
+VERIDIAN — AI Information Verification & Intelligence Engine.
+FastAPI Application Entry Point.
 """
-
-import os
-import sys
-
-# Ensure root workspace is in sys.path
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
 from app.api.v1.routes import router as api_v1_router
 
 app = FastAPI(
-    title="TruthLens AI Verification & Intelligence API",
-    description=(
-        "Production AI system for atomic claim extraction, source provenance tracing, "
-        "multi-provider evidence retrieval, semantic NLI reasoning, and grounded synthesis."
-    ),
-    version="2.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc"
+    title="VERIDIAN Intelligence Engine",
+    description="Enterprise AI Information Verification & Intelligence Workstation API. Trace claims, discover sources, analyze provenance, and verify evidence.",
+    version="2.1.0"
 )
 
-# Enable CORS for Next.js / React and external frontends
+# CORS configuration for modern frontend workstations
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Register routers
 app.include_router(api_v1_router)
 
-@app.get("/", tags=["Root"])
+@app.get("/")
 def root():
     return {
-        "message": "Welcome to TruthLens AI Information Verification & Intelligence Engine API.",
-        "documentation": "/docs",
-        "health_check": "/api/v1/health"
+        "service": "VERIDIAN Information Verification & Intelligence Engine",
+        "tagline": "Trace the claim. Find the evidence.",
+        "status": "online",
+        "docs_url": "/docs"
     }
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)

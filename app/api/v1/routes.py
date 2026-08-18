@@ -1,87 +1,159 @@
 """
-REST API Router v1 for TruthLens Information Verification.
+VERIDIAN REST & Real-Time SSE Investigation API Routes.
+Provides asynchronous investigation initiation, live event streaming, investigation retrieval,
+counter-evidence challenges, and backward-compatible endpoints.
 """
 
-from fastapi import APIRouter, HTTPException, status
-from app.models.entities import (
-    FullVerificationReport,
-    TextVerificationRequest,
-    ClaimVerificationRequest,
-    URLVerificationRequest
-)
-from app.services.pipeline import TruthLensPipeline
+from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict
+import json
+import asyncio
 
-router = APIRouter(prefix="/api/v1", tags=["Verification & Intelligence"])
+from app.services.pipeline import InvestigationPipeline
+from app.services.investigation_repo import InvestigationRepository
+from app.models.entities import FullInvestigationReport, EvidenceItem, SourceEntity, EvidenceRelationship
 
-# Global pipeline instance
-pipeline = TruthLensPipeline()
+router = APIRouter(prefix="/api/v1", tags=["investigations"])
+pipeline = InvestigationPipeline()
+repo = InvestigationRepository()
 
-@router.get("/health", summary="Health and Pipeline Status")
-async def health_check():
-    """Returns runtime health status and pipeline component availability."""
+# -----------------------------------------------------------------------------
+# Request & Response Schemas
+# -----------------------------------------------------------------------------
+
+class CreateInvestigationRequest(BaseModel):
+    input_text: str = Field(..., min_length=5, description="Article, single claim, or URL to investigate.")
+    input_type: str = Field(default="AUTO", description="AUTO, ARTICLE, CLAIM, or URL.")
+    depth_mode: str = Field(default="DEEP", description="QUICK, DEEP, or FORENSIC.")
+    title: Optional[str] = None
+
+class CreateInvestigationResponse(BaseModel):
+    investigation_id: str
+    status: str = "PROCESSING"
+    events_url: str
+
+class TextVerificationRequest(BaseModel):
+    text: str = Field(..., min_length=10)
+    extract_deep_evidence: bool = True
+
+class ClaimVerificationRequest(BaseModel):
+    claim: str = Field(..., min_length=5)
+
+class URLVerificationRequest(BaseModel):
+    url: str = Field(...)
+
+# -----------------------------------------------------------------------------
+# Core Investigation Endpoints
+# -----------------------------------------------------------------------------
+
+@router.get("/health")
+def health_check():
     return {
         "status": "healthy",
-        "service": "TruthLens Information Verification & Intelligence Engine",
-        "version": "2.0.0",
+        "service": "VERIDIAN Information Verification & Intelligence Engine",
+        "version": "2.1.0",
         "pipeline_ready": True
     }
 
-@router.post(
-    "/verify/text",
-    response_model=FullVerificationReport,
-    summary="Verify Full Article or Statement"
-)
-async def verify_text(payload: TextVerificationRequest):
+@router.post("/investigations", response_model=FullInvestigationReport)
+async def create_investigation(req: CreateInvestigationRequest):
     """
-    Ingests an article or text statement, decomposes it into atomic claims,
-    retrieves evidence, analyzes source provenance, and produces a grounded intelligence report.
+    Creates and processes an investigation, returning the comprehensive report.
     """
-    try:
-        report = pipeline.verify_text(payload.text, input_type="ARTICLE")
-        return report
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Verification pipeline error: {str(e)}"
-        )
+    # Auto-infer mode if set to AUTO
+    inferred_type = req.input_type
+    if inferred_type == "AUTO":
+        text_clean = req.input_text.strip()
+        if text_clean.startswith("http://") or text_clean.startswith("https://"):
+            inferred_type = "URL"
+        elif len(text_clean.split()) <= 20 and "\n" not in text_clean:
+            inferred_type = "CLAIM"
+        else:
+            inferred_type = "ARTICLE"
 
-@router.post(
-    "/verify/claim",
-    response_model=FullVerificationReport,
-    summary="Verify Single Atomic Claim"
-)
-async def verify_claim(payload: ClaimVerificationRequest):
-    """
-    Verifies a single testable factual proposition against external sources.
-    """
     try:
-        report = pipeline.verify_claim(payload.claim)
+        report = await pipeline.run_investigation_async(
+            raw_text=req.input_text,
+            input_type=inferred_type,
+            title=req.title,
+            depth_mode=req.depth_mode
+        )
         return report
     except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Claim verification error: {str(e)}"
-        )
+        raise HTTPException(status_code=500, detail=f"Investigation failed: {str(e)}")
 
-@router.post(
-    "/verify/url",
-    response_model=FullVerificationReport,
-    summary="Ingest Webpage URL and Verify Content"
-)
-async def verify_url(payload: URLVerificationRequest):
+@router.get("/investigations/{investigation_id}")
+def get_investigation(investigation_id: str):
+    """Retrieves an investigation by its ID."""
+    report = repo.get(investigation_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="Investigation not found.")
+    return report
+
+@router.get("/investigations")
+def list_investigations(limit: int = 20):
+    """Lists recent session investigations."""
+    return repo.list_all(limit=limit)
+
+@router.get("/investigations/{investigation_id}/events")
+async def stream_investigation_events(investigation_id: str):
     """
-    Fetches clean article text and metadata from a target webpage URL and verifies its claims.
+    Server-Sent Events (SSE) stream for live milestone progress.
     """
-    try:
-        report = pipeline.verify_url(payload.url)
-        return report
-    except ValueError as val_err:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(val_err)
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"URL verification error: {str(e)}"
-        )
+    queue = repo.subscribe(investigation_id)
+
+    async def event_generator():
+        try:
+            while True:
+                event = await queue.get()
+                yield f"data: {json.dumps(event)}\n\n"
+                if event.get("event") == "INVESTIGATION_COMPLETED":
+                    break
+        except asyncio.CancelledError:
+            pass
+        finally:
+            repo.unsubscribe(investigation_id, queue)
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+@router.post("/investigations/{investigation_id}/challenge")
+async def challenge_investigation(investigation_id: str):
+    """
+    Executes adversarial counter-evidence search to challenge the current conclusions.
+    """
+    report = repo.get(investigation_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="Investigation not found.")
+
+    # Find counter-evidence across claims
+    for claim in report.claims:
+        counter_query = f"fact check controversy false correction {claim.claim_text}"
+        evidence = pipeline.evidence_retriever.retrieve_evidence(counter_query, max_results=2)
+        if evidence:
+            for ev in evidence:
+                ev.relationship = EvidenceRelationship.CONTRADICTS
+            claim.evidence.extend(evidence)
+            claim.explanation += " [Counter-evidence review conducted]."
+
+    # Re-synthesize
+    report.grounded_synthesis = pipeline.synthesizer.synthesize(report.claims)
+    repo.save(report)
+    return report
+
+# -----------------------------------------------------------------------------
+# Backward-Compatible Verification Endpoints
+# -----------------------------------------------------------------------------
+
+@router.post("/verify/text", response_model=FullInvestigationReport)
+async def verify_text_endpoint(req: TextVerificationRequest):
+    return await pipeline.run_investigation_async(req.text, input_type="ARTICLE")
+
+@router.post("/verify/claim", response_model=FullInvestigationReport)
+async def verify_claim_endpoint(req: ClaimVerificationRequest):
+    return await pipeline.run_investigation_async(req.claim, input_type="CLAIM")
+
+@router.post("/verify/url", response_model=FullInvestigationReport)
+async def verify_url_endpoint(req: URLVerificationRequest):
+    return await pipeline.run_investigation_async(req.url, input_type="URL")

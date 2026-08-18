@@ -1,159 +1,210 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Navbar from "@/components/Navbar";
-import InvestigationInput from "@/components/InvestigationInput";
-import InvestigationProgress from "@/components/InvestigationProgress";
-import AssessmentHeader from "@/components/AssessmentHeader";
-import ClaimMatrix from "@/components/ClaimMatrix";
-import SourceIntelligence from "@/components/SourceIntelligence";
-import GroundedReport from "@/components/GroundedReport";
-import { FullVerificationReport } from "@/types/investigation";
-import { verifyText, verifyClaim, verifyUrl } from "@/lib/api";
+import InputComposer from "@/components/investigation/InputComposer";
+import ProgressTimeline from "@/components/investigation/ProgressTimeline";
+import AssessmentOverview from "@/components/investigation/AssessmentOverview";
+import ClaimMatrix from "@/components/investigation/ClaimMatrix";
+import SourcePanel from "@/components/investigation/SourcePanel";
+import GroundedSynthesis from "@/components/investigation/GroundedSynthesis";
+import HistoryFeed from "@/components/investigation/HistoryFeed";
+import { FullInvestigationReport, InvestigationProgressEvent } from "@/types/investigation";
+import { createInvestigation, getInvestigation, subscribeInvestigationEvents } from "@/lib/api";
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<string>("investigate");
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [report, setReport] = useState<FullVerificationReport | null>(null);
+  const [report, setReport] = useState<FullInvestigationReport | null>(null);
+  const [liveEvents, setLiveEvents] = useState<InvestigationProgressEvent[]>([]);
+
+  // Apply dark mode class to document element
+  useEffect(() => {
+    if (isDarkMode) {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+  }, [isDarkMode]);
 
   const handleStartInvestigation = async (
     input: string,
-    mode: "CLAIM" | "ARTICLE" | "URL",
-    depth: "QUICK" | "DEEP"
+    mode: "AUTO" | "ARTICLE" | "CLAIM" | "URL",
+    depth: "QUICK" | "DEEP" | "FORENSIC"
   ) => {
     setIsLoading(true);
     setError(null);
     setReport(null);
+    setLiveEvents([]);
 
     try {
-      let result: FullVerificationReport;
-      if (mode === "URL") {
-        result = await verifyUrl(input);
-      } else if (mode === "CLAIM") {
-        result = await verifyClaim(input);
-      } else {
-        result = await verifyText(input);
-      }
+      const result = await createInvestigation(input, mode, depth);
       setReport(result);
     } catch (err: any) {
-      setError(err.message || "An unexpected error occurred during verification.");
+      setError(err.message || "An unexpected error occurred during the investigation.");
     } finally {
       setIsLoading(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 selection:bg-cyan-500/20 selection:text-cyan-300">
-      <Navbar activeTab={activeTab} onSelectTab={setActiveTab} />
+  const handleReloadReport = async () => {
+    if (report?.investigation_id) {
+      const updated = await getInvestigation(report.investigation_id);
+      setReport(updated);
+    }
+  };
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
+  return (
+    <div className="min-h-screen bg-[var(--background)] text-[var(--text-primary)] transition-colors">
+      <Navbar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        isDarkMode={isDarkMode}
+        onToggleDarkMode={() => setIsDarkMode(!isDarkMode)}
+      />
+
+      <main className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
         {activeTab === "investigate" && (
           <>
-            {/* Hero Section */}
-            <div className="text-center max-w-3xl mx-auto space-y-3">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono bg-zinc-900 border border-zinc-800 text-zinc-400">
-                <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                AI Information Verification & Intelligence
+            {/* Hero Branding Statement */}
+            <div className="text-center max-w-2xl mx-auto space-y-2 mb-8">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                VERIDIAN Research Workstation
               </div>
-              <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-zinc-100">
-                Know what you're looking at.
+              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[var(--text-primary)]">
+                Before you believe it, investigate it.
               </h1>
-              <p className="text-sm sm:text-base text-zinc-400 leading-relaxed">
-                Trace claims, investigate publisher origins, cross-reference external evidence, and understand what public reporting actually supports.
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                Veridian breaks information into claims, traces where those claims came from, compares available evidence, and shows what can actually be supported.
               </p>
             </div>
 
-            {/* Input Console */}
-            <div className="max-w-4xl mx-auto">
-              <InvestigationInput onSubmit={handleStartInvestigation} isLoading={isLoading} />
+            {/* Smart Input Composer */}
+            <div className="max-w-3xl mx-auto">
+              <InputComposer onSubmit={handleStartInvestigation} isLoading={isLoading} />
             </div>
 
-            {/* Error Notification */}
+            {/* Error Banner */}
             {error && (
-              <div className="max-w-4xl mx-auto p-4 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300 text-sm flex items-start justify-between">
+              <div className="max-w-3xl mx-auto p-4 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-start justify-between">
                 <div>
-                  <strong>Investigation Interrupted:</strong> {error}
+                  <strong>Investigation Error:</strong> {error}
                 </div>
-                <button onClick={() => setError(null)} className="text-xs text-rose-400 hover:underline ml-4">
+                <button onClick={() => setError(null)} className="text-xs underline ml-4 cursor-pointer">
                   Dismiss
                 </button>
               </div>
             )}
 
-            {/* Progress Stepper */}
+            {/* Live Progress Stepper */}
             {isLoading && (
-              <div className="max-w-4xl mx-auto">
-                <InvestigationProgress />
+              <div className="max-w-3xl mx-auto">
+                <ProgressTimeline events={liveEvents} />
               </div>
             )}
 
-            {/* Results Grid */}
+            {/* Completed Investigation Workspace */}
             {report && !isLoading && (
-              <div className="max-w-5xl mx-auto space-y-8 animate-fadeIn">
-                {/* 1. Assessment Header & Metrics */}
-                <AssessmentHeader report={report} />
+              <div className="space-y-8 animate-fadeIn">
+                {/* 1. Assessment Overview */}
+                <AssessmentOverview report={report} />
 
-                {/* 2. Grounded Synthesis & Citations */}
-                <GroundedReport summary={report.grounded_synthesis} limitations={report.epistemic_limitations} />
+                {/* 2. Evidence-Grounded Synthesis */}
+                <GroundedSynthesis summary={report.grounded_synthesis} limitations={report.epistemic_limitations} />
 
-                {/* 3. Two Column: Claim Matrix & Source Intelligence */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                  <ClaimMatrix claims={report.claims} />
-                  <SourceIntelligence
-                    sources={report.sources}
-                    trail={report.source_trail}
-                    independenceScore={report.source_independence_score}
-                  />
-                </div>
+                {/* 3. Master-Detail Claims Matrix */}
+                <ClaimMatrix
+                  claims={report.claims}
+                  investigationId={report.investigation_id}
+                  onRefresh={handleReloadReport}
+                />
+
+                {/* 4. Source Intelligence & Provenance */}
+                <SourcePanel
+                  sources={report.sources}
+                  trail={report.source_trail}
+                  timeline={report.timeline}
+                  independenceScore={report.source_independence_score}
+                />
               </div>
             )}
           </>
         )}
 
-        {/* METHODOLOGY TAB */}
-        {activeTab === "methodology" && (
-          <div className="max-w-4xl mx-auto bg-zinc-900/80 border border-zinc-800 rounded-2xl p-8 space-y-6">
-            <h2 className="text-2xl font-bold text-zinc-100">TruthLens Verification Methodology</h2>
-            
-            <div className="space-y-4 text-sm text-zinc-300 leading-relaxed">
+        {/* RESEARCH TAB */}
+        {activeTab === "research" && (
+          <div className="max-w-3xl mx-auto bg-[var(--surface)] border border-[var(--border)] rounded-xl p-8 space-y-6">
+            <h2 className="text-xl font-bold text-[var(--text-primary)]">
+              Veridian Research Methodology & Epistemology
+            </h2>
+            <div className="space-y-4 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
               <p>
-                <strong className="text-zinc-100">1. Grounding Over Single-Shot Guessing:</strong> Traditional models assign a binary "Fake" or "Real" label based purely on keywords. TruthLens instead extracts atomic factual claims, retrieves authoritative reporting across news wires and fact-check registries, and compares the claim to documented evidence.
+                <strong className="text-[var(--text-primary)]">1. Grounding Over Binary Labels:</strong> Traditional models attempt to label text as "Fake" or "Real" based on surface vocabulary. Veridian extracts atomic factual claims, queries external authoritative registries, and evaluates evidence alignment.
               </p>
               <p>
-                <strong className="text-zinc-100">2. Source Independence & Syndication Detection:</strong> When multiple websites repeat the same wire story, TruthLens evaluates lexical and semantic overlap to distinguish independent journalistic corroboration from duplicate syndication.
+                <strong className="text-[var(--text-primary)]">2. Source Independence vs Duplicate Syndication:</strong> Multiple websites often syndicate identical wire stories. Veridian uses lexical Jaccard clustering to distinguish genuine independent corroboration from duplicate copy.
               </p>
               <p>
-                <strong className="text-zinc-100">3. Epistemic Transparency:</strong> TruthLens distinguishes between <em>Supported</em>, <em>Contradicted</em>, <em>Mixed/Disputed</em>, and <em>Unverifiable</em> assertions. If no evidence exists, it does not guess.
+                <strong className="text-[var(--text-primary)]">3. Epistemic Abstention:</strong> If authoritative evidence is unavailable, Veridian abstains from speculation and marks the claim as <em>Unverifiable</em> with open questions.
               </p>
             </div>
           </div>
         )}
 
+        {/* HISTORY TAB */}
+        {activeTab === "history" && (
+          <div className="max-w-3xl mx-auto">
+            <HistoryFeed
+              onSelectInvestigation={(saved) => {
+                setReport(saved);
+                setActiveTab("investigate");
+              }}
+            />
+          </div>
+        )}
+
         {/* SOURCES TAB */}
         {activeTab === "sources" && (
-          <div className="max-w-4xl mx-auto bg-zinc-900/80 border border-zinc-800 rounded-2xl p-8 space-y-6">
-            <h2 className="text-2xl font-bold text-zinc-100">Publisher Classification Tiers</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div className="p-4 bg-zinc-950 border border-emerald-500/20 rounded-xl space-y-1.5">
-                <div className="font-bold text-emerald-400 uppercase">Primary Sources (.gov, .edu, journals)</div>
-                <p className="text-zinc-400">Government releases, peer-reviewed scientific journals, official international bodies.</p>
+          <div className="max-w-3xl mx-auto bg-[var(--surface)] border border-[var(--border)] rounded-xl p-8 space-y-6">
+            <h2 className="text-xl font-bold text-[var(--text-primary)]">
+              Publisher Credibility Tiers
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border-muted)] space-y-1">
+                <div className="font-bold text-emerald-700 dark:text-emerald-400">Primary Documents & Government</div>
+                <p className="text-[var(--text-secondary)]">Official releases (.gov), court filings, academic journals (.edu), and international agencies.</p>
               </div>
 
-              <div className="p-4 bg-zinc-950 border border-blue-500/20 rounded-xl space-y-1.5">
-                <div className="font-bold text-blue-400 uppercase">Mainstream Wires (Reuters, AP, BBC)</div>
-                <p className="text-zinc-400">Global newsrooms with dedicated fact-checking, editorial boards, and multi-source corroboration.</p>
+              <div className="p-3.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border-muted)] space-y-1">
+                <div className="font-bold text-blue-700 dark:text-blue-400">Mainstream Wires (Reuters, AP, Bloomberg)</div>
+                <p className="text-[var(--text-secondary)]">Global news agencies with rigorous multi-source corroboration standards.</p>
               </div>
 
-              <div className="p-4 bg-zinc-950 border border-purple-500/20 rounded-xl space-y-1.5">
-                <div className="font-bold text-purple-400 uppercase">Fact-Checking Registries (Snopes, PolitiFact)</div>
-                <p className="text-zinc-400">Independent organizations verified by the International Fact-Checking Network (IFCN).</p>
+              <div className="p-3.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border-muted)] space-y-1">
+                <div className="font-bold text-purple-700 dark:text-purple-400">Fact-Checking Registries (Snopes, IFCN)</div>
+                <p className="text-[var(--text-secondary)]">Independent fact-checking bodies certified by the International Fact-Checking Network.</p>
               </div>
 
-              <div className="p-4 bg-zinc-950 border border-amber-500/20 rounded-xl space-y-1.5">
-                <div className="font-bold text-amber-400 uppercase">Regional Outlets & Content Aggregators</div>
-                <p className="text-zinc-400">Local reporting and syndication feeds requiring cross-referencing against primary sources.</p>
+              <div className="p-3.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border-muted)] space-y-1">
+                <div className="font-bold text-[var(--text-primary)]">Established News Outlets</div>
+                <p className="text-[var(--text-secondary)]">Major national publications with dedicated editorial boards and standards.</p>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* WATCHLIST TAB */}
+        {activeTab === "watchlist" && (
+          <div className="max-w-3xl mx-auto bg-[var(--surface)] border border-[var(--border)] rounded-xl p-8 space-y-4 text-center">
+            <h2 className="text-xl font-bold text-[var(--text-primary)]">Continuous Monitoring Watchlist</h2>
+            <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
+              Save evolving claims to receive automatic alerts when new primary evidence or fact-checking updates emerge.
+            </p>
+            <div className="py-8 text-xs text-[var(--text-muted)] font-mono rounded-lg bg-[var(--surface-muted)] border border-dashed border-[var(--border)]">
+              No active claim watches. Investigate an article and click "Track Claim" to add it here.
             </div>
           </div>
         )}

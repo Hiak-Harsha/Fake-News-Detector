@@ -1,26 +1,85 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #fbfbfa;
+  --surface: #ffffff;
+  --surface-muted: #f4f4f2;
+  --surface-elevated: #ffffff;
+  --text-primary: #121316;
+  --text-secondary: #57595e;
+  --text-muted: #8c8e94;
+  --border: #e6e6e2;
+  --border-muted: #ededeb;
+  
+  --accent: #1e3a8a;
+  --accent-light: #3b82f6;
+  --accent-muted: #eff6ff;
+
+  --status-supported-bg: #f0fdf4;
+  --status-supported-border: #bbf7d0;
+  --status-supported-text: #15803d;
+
+  --status-mixed-bg: #fffbeb;
+  --status-mixed-border: #fde68a;
+  --status-mixed-text: #b45309;
+
+  --status-contradicted-bg: #fef2f2;
+  --status-contradicted-border: #fecaca;
+  --status-contradicted-text: #b91c1c;
+
+  --status-unverified-bg: #f8fafc;
+  --status-unverified-border: #e2e8f0;
+  --status-unverified-text: #475569;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+.dark {
+  --background: #090a0c;
+  --surface: #111215;
+  --surface-muted: #18191d;
+  --surface-elevated: #1e1f24;
+  --text-primary: #f3f4f6;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+  --border: #24262d;
+  --border-muted: #1a1c22;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --accent: #3b82f6;
+  --accent-light: #60a5fa;
+  --accent-muted: #1e293b;
+
+  --status-supported-bg: rgba(22, 163, 74, 0.12);
+  --status-supported-border: rgba(22, 163, 74, 0.3);
+  --status-supported-text: #4ade80;
+
+  --status-mixed-bg: rgba(217, 119, 6, 0.12);
+  --status-mixed-border: rgba(217, 119, 6, 0.3);
+  --status-mixed-text: #fbbf24;
+
+  --status-contradicted-bg: rgba(220, 38, 38, 0.12);
+  --status-contradicted-border: rgba(220, 38, 38, 0.3);
+  --status-contradicted-text: #f87171;
+
+  --status-unverified-bg: rgba(100, 116, 139, 0.12);
+  --status-unverified-border: rgba(100, 116, 139, 0.3);
+  --status-unverified-text: #94a3b8;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--background);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Custom scrollbars for research panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
 }

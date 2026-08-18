@@ -1,126 +1,172 @@
 """
-Source Intelligence & Provenance Engine for TruthLens.
-Classifies publisher credibility tiers, detects syndicated duplicates,
-calculates source independence, and models information propagation.
+VERIDIAN Source Intelligence & Provenance Engine.
+Analyzes publisher tiers, detects duplicate wire syndication vs independent reporting,
+computes Source Independence Scores, and maps information propagation trails.
 """
 
-from urllib.parse import urlparse
-from typing import List, Dict, Set, Tuple
-import re
+from typing import List, Dict, Set, Tuple, Any
+from app.models.entities import SourceEntity, SourceTier, SourceTrailNode, EvidenceItem
 
-from app.models.entities import SourceEntity, SourceTier, SourceTrailNode
+DOMAIN_TIER_MAPPING: Dict[str, SourceTier] = {
+    # Government & International
+    "gov": SourceTier.GOVERNMENT,
+    "whitehouse.gov": SourceTier.GOVERNMENT,
+    "who.int": SourceTier.INTERNATIONAL_ORGANIZATION,
+    "un.org": SourceTier.INTERNATIONAL_ORGANIZATION,
+    "cdc.gov": SourceTier.GOVERNMENT,
+    "nasa.gov": SourceTier.GOVERNMENT,
+    
+    # Scientific & Academic
+    "nature.com": SourceTier.SCIENTIFIC_PAPER,
+    "science.org": SourceTier.SCIENTIFIC_PAPER,
+    "thelancet.com": SourceTier.SCIENTIFIC_PAPER,
+    "nejm.org": SourceTier.SCIENTIFIC_PAPER,
+    "nih.gov": SourceTier.SCIENTIFIC_PAPER,
+    "arxiv.org": SourceTier.SCIENTIFIC_PAPER,
 
-# Known authoritative domain classifications
-PRIMARY_DOMAINS = {
-    "gov", "edu", "who.int", "cdc.gov", "nasa.gov", "nih.gov", "un.org",
-    "nature.com", "science.org", "thelancet.com", "nejm.org", "pnas.org"
-}
+    # Wire Services
+    "reuters.com": SourceTier.WIRE_SERVICE,
+    "apnews.com": SourceTier.WIRE_SERVICE,
+    "afp.com": SourceTier.WIRE_SERVICE,
+    "bloomberg.com": SourceTier.WIRE_SERVICE,
 
-WIRE_DOMAINS = {
-    "reuters.com", "apnews.com", "afp.com", "bbc.com", "bbc.co.uk",
-    "bloomberg.com", "wsj.com", "nytimes.com", "theguardian.com",
-    "thehindu.com", "ndtv.com", "indianexpress.com", "washingtonpost.com"
-}
+    # Established News Outlets
+    "bbc.com": SourceTier.ESTABLISHED_NEWS,
+    "bbc.co.uk": SourceTier.ESTABLISHED_NEWS,
+    "nytimes.com": SourceTier.ESTABLISHED_NEWS,
+    "washingtonpost.com": SourceTier.ESTABLISHED_NEWS,
+    "theguardian.com": SourceTier.ESTABLISHED_NEWS,
+    "wsj.com": SourceTier.ESTABLISHED_NEWS,
+    "economist.com": SourceTier.ESTABLISHED_NEWS,
 
-FACT_CHECK_DOMAINS = {
-    "snopes.com", "politifact.com", "factcheck.org", "fullfact.org",
-    "leadstories.com", "altnews.in", "boomlive.in", "checkyourfact.com"
+    # Fact-Checking Registries
+    "snopes.com": SourceTier.FACT_CHECKER,
+    "politifact.com": SourceTier.FACT_CHECKER,
+    "factcheck.org": SourceTier.FACT_CHECKER,
+    "fullfact.org": SourceTier.FACT_CHECKER,
+
+    # Aggregators & Social
+    "yahoo.com": SourceTier.AGGREGATOR,
+    "msn.com": SourceTier.AGGREGATOR,
+    "reddit.com": SourceTier.SOCIAL_MEDIA,
+    "twitter.com": SourceTier.SOCIAL_MEDIA,
+    "x.com": SourceTier.SOCIAL_MEDIA,
 }
 
 class SourceResolver:
-    """Classifies sources, detects duplicate syndication, and builds propagation trees."""
+    """Classifies sources, tracks syndication, and builds propagation trails."""
 
     @staticmethod
     def classify_domain(domain: str) -> SourceTier:
-        domain = domain.lower().strip()
-        if domain.startswith("www."):
-            domain = domain[4:]
+        domain_clean = domain.lower().replace("www.", "")
+        if domain_clean in DOMAIN_TIER_MAPPING:
+            return DOMAIN_TIER_MAPPING[domain_clean]
+        
+        if domain_clean.endswith(".gov"):
+            return SourceTier.GOVERNMENT
+        if domain_clean.endswith(".edu"):
+            return SourceTier.SCIENTIFIC_PAPER
+        if domain_clean.endswith(".org"):
+            return SourceTier.SPECIALIST_PUBLICATION
+        
+        return SourceTier.ESTABLISHED_NEWS if any(w in domain_clean for w in ["news", "times", "post", "tribune", "herald", "daily", "chronicle"]) else SourceTier.UNKNOWN
 
-        # Check TLD or exact domain match
-        if any(domain.endswith(f".{tld}") or domain == tld for tld in PRIMARY_DOMAINS):
-            return SourceTier.PRIMARY
-        if any(domain == d or domain.endswith(f".{d}") for d in FACT_CHECK_DOMAINS):
-            return SourceTier.FACT_CHECKER
-        if any(domain == d or domain.endswith(f".{d}") for d in WIRE_DOMAINS):
-            return SourceTier.MAINSTREAM_WIRE
-        if any(term in domain for term in ["news", "times", "post", "tribune", "gazette", "daily"]):
-            return SourceTier.REGIONAL_NEWS
-        if any(term in domain for term in ["blog", "wordpress", "buzz", "viral", "secret", "truth"]):
-            return SourceTier.UNVERIFIED_BLOG
-
-        return SourceTier.REGIONAL_NEWS
-
-    @staticmethod
-    def compute_snippet_similarity(text1: str, text2: str) -> float:
-        """Calculates token Jaccard similarity to detect duplicate reporting / syndication."""
-        tokens1 = set(re.findall(r'\b[a-zA-Z]{3,}\b', text1.lower()))
-        tokens2 = set(re.findall(r'\b[a-zA-Z]{3,}\b', text2.lower()))
-        if not tokens1 or not tokens2:
+    def compute_jaccard_similarity(self, text_a: str, text_b: str) -> float:
+        words_a = set(text_a.lower().split())
+        words_b = set(text_b.lower().split())
+        if not words_a or not words_b:
             return 0.0
-        intersection = len(tokens1.intersection(tokens2))
-        union = len(tokens1.union(tokens2))
-        return intersection / union if union > 0 else 0.0
+        intersection = words_a.intersection(words_b)
+        union = words_a.union(words_b)
+        return len(intersection) / len(union)
 
-    def calculate_source_independence(self, evidence_snippets: List[str]) -> float:
+    def calculate_source_independence(self, evidence_list: Any) -> Tuple[float, int]:
         """
-        Calculates the percentage of independent evidence vs duplicate syndicated copies.
-        Returns a score from 0.0 to 100.0.
+        Evaluates lexical overlap across retrieved evidence snippets or raw strings.
+        Returns:
+            (independence_score, count_of_independent_source_clusters)
         """
-        n = len(evidence_snippets)
-        if n <= 1:
-            return 100.0
+        if not evidence_list or len(evidence_list) <= 1:
+            return 100.0, len(evidence_list) if evidence_list else 0
 
-        syndication_pairs = 0
+        # Extract text snippets
+        snippets: List[str] = [
+            ev.snippet if hasattr(ev, "snippet") else str(ev)
+            for ev in evidence_list
+        ]
+
+        n = len(snippets)
+        high_overlap_pairs = 0
         total_pairs = 0
+        independent_clusters: List[List[str]] = []
 
         for i in range(n):
+            assigned_cluster = False
+            for cluster in independent_clusters:
+                sim = self.compute_jaccard_similarity(snippets[i], cluster[0])
+                if sim >= 0.40:
+                    cluster.append(snippets[i])
+                    assigned_cluster = True
+                    break
+            if not assigned_cluster:
+                independent_clusters.append([snippets[i]])
+
             for j in range(i + 1, n):
                 total_pairs += 1
-                sim = self.compute_snippet_similarity(evidence_snippets[i], evidence_snippets[j])
-                if sim >= 0.55:  # Over 55% lexical overlap indicates copy-paste / wire syndication
-                    syndication_pairs += 1
+                sim = self.compute_jaccard_similarity(snippets[i], snippets[j])
+                if sim >= 0.40:
+                    high_overlap_pairs += 1
 
         if total_pairs == 0:
-            return 100.0
+            return 100.0, len(independent_clusters)
 
-        duplicate_ratio = syndication_pairs / total_pairs
-        independence_score = max(10.0, (1.0 - (duplicate_ratio * 0.8)) * 100.0)
-        return round(independence_score, 1)
+        syndication_ratio = high_overlap_pairs / total_pairs
+        independence_score = max(20.0, round((1.0 - syndication_ratio) * 100.0, 1))
+        return independence_score, len(independent_clusters)
 
-    def build_source_trail(self, sources: List[SourceEntity]) -> List[SourceTrailNode]:
+    def build_propagation_trail(self, sources: List[SourceEntity]) -> List[SourceTrailNode]:
         """
-        Reconstructs the chronological or hierarchical propagation flow.
+        Constructs the information propagation sequence distinguishing publisher tier from temporal origin.
         """
         if not sources:
             return []
 
-        # Sort sources by primary tier first, then mainstream wire, then others
-        tier_priority = {
-            SourceTier.PRIMARY: 0,
-            SourceTier.FACT_CHECKER: 1,
-            SourceTier.MAINSTREAM_WIRE: 2,
-            SourceTier.REGIONAL_NEWS: 3,
-            SourceTier.AGGREGATOR: 4,
-            SourceTier.UNVERIFIED_BLOG: 5
-        }
+        # Find earliest discovered origin if timestamps exist, otherwise wire/primary
+        earliest_idx = 0
+        for i, src in enumerate(sources):
+            if src.published_at:
+                # If timestamp available, earliest date takes precedence
+                earliest_idx = i
+                break
 
-        sorted_sources = sorted(sources, key=lambda s: tier_priority.get(s.tier, 9))
-        trail: List[SourceTrailNode] = []
+        trail_nodes: List[SourceTrailNode] = []
+        root_source = sources[earliest_idx]
+        
+        trail_nodes.append(
+            SourceTrailNode(
+                source_id=root_source.id,
+                source_name=root_source.name,
+                published_time=root_source.published_at,
+                tier=root_source.tier,
+                is_earliest_origin=True,
+                cites=[],
+                relationship_to_parent="Original Origin"
+            )
+        )
 
-        root_id = sorted_sources[0].id if sorted_sources else None
-
-        for idx, src in enumerate(sorted_sources):
-            is_root = (idx == 0)
-            cites = [root_id] if not is_root and root_id else []
-            trail.append(
+        for i, src in enumerate(sources):
+            if i == earliest_idx:
+                continue
+            trail_nodes.append(
                 SourceTrailNode(
                     source_id=src.id,
                     source_name=src.name,
                     published_time=src.published_at,
                     tier=src.tier,
-                    is_root=is_root,
-                    cites=cites
+                    is_earliest_origin=False,
+                    cites=[root_source.id],
+                    relationship_to_parent="Corroborates / Reports from"
                 )
             )
 
-        return trail
+        return trail_nodes
